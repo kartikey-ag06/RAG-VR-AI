@@ -1,59 +1,60 @@
-"""One LOTO simulation with trainer-approved, Core-indexed SOP citations."""
-import re
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Literal
-from uuid import UUID, uuid4
+"""VR Safety Simulator: rooms built by our team per client; a trainer assigns a room, a trainee practises in it.
 
-from fastapi import File, Request, UploadFile
+Flow (all under /api/v1/packs/safety_simulator):
+  trainer   GET  /rooms                      rooms this client may use (rooms/<id>/room.json, see rooms.py)
+            GET  /rooms/{room_id}            full room, for the trainer's preview
+            GET  /trainees                   active trainee keys of this organisation
+            POST /assignments                {id, trainee_key_id, room_id, room_revision} -> frozen copy of the room
+  trainee   GET  /assignments                own assignments
+            GET  /assignments/{id}           the room to draw + progress (the answer key stays on the server)
+            POST /assignments/{id}/start     starts the clock (time limit)
+            PUT  /assignments/{id}/actions   {id, revision, object_id} -> right/wrong + feedback, score
+            POST /assignments/{id}/hint      hint for the current step (no penalty, counted on the scorecard)
+  trainer   PUT  /assignments/{id}/review    ready_for_supervised_practice | repeat_training
+            GET  /assignments/{id}/export    scorecard JSON
+
+Scoring is done here, never on the device: the device only says which object the trainee selected.
+"""
+from datetime import datetime, timezone
+from typing import Literal
+from uuid import UUID
+
+from fastapi import Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.sdk import PolicyDenied
 
+from .rooms import catalog, load_rooms
+
 TRAIN = "safety_simulator:train"
 PRACTICE = "safety_simulator:practice"
-SCENARIO = "loto"
-ACTIONS = {
-    "brief": "Read the virtual assignment",
-    "stop": "Stop the virtual machine",
-    "lock": "Apply the virtual lock and tag",
-    "verify": "Log the simulated energy check",
-    "finish": "End the simulation",
-}
+KIND = "room_assignment"
+# Records of the old SOP-based simulator (single LOTO scenario + its assignments). Deleted once per organisation.
+LEGACY_KINDS = ("scenario", "assignment")
+LEGACY_DONE = ("migration", "sop-simulator-removed")
+ROOMS: dict = {}                  # room id -> Room, filled from rooms/ when the pack loads
 
 
 class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class Citation(Payload):
-    page: int = Field(ge=1)
-    quote: str = Field(min_length=8, max_length=320)
-    feedback: str = Field(min_length=1, max_length=240)
-
-
-class Publish(Payload):
-    doc_uid: str = Field(pattern=r"^[a-f0-9]{12}$")
-    rules: dict[str, Citation]
-    approved: StrictBool
-    expected_version: UUID | None = None
-
-
-class Assignment(Payload):
-    id: UUID
+class Assign(Payload):
+    id: UUID                                              # chosen by the client: a retried request is not a duplicate
     trainee_key_id: str = Field(pattern=r"^[a-f0-9]{12}$")
-    scenario_version: UUID
+    room_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,47}$")
+    room_revision: str = Field(pattern=r"^[a-f0-9]{12}$")  # the version the trainer looked at
 
 
-class Action(Payload):
-    id: UUID
+class Act(Payload):
+    id: UUID                                              # one id per selection: a retried tap counts once
     revision: int = Field(ge=0)
-    action: Literal["brief", "stop", "lock", "verify", "finish"]
+    object_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_]{0,39}$")
 
 
-class Coach(Payload):
-    query: str = Field(min_length=2, max_length=250)
+class Revision(Payload):
+    revision: int = Field(ge=0)
 
 
 class Review(Payload):
@@ -62,25 +63,24 @@ class Review(Payload):
     note: str = Field(min_length=1, max_length=500)
 
 
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def clock() -> datetime:                                  # one place to read the time (tests move it forward)
+    return datetime.now(timezone.utc)
+
+
+def stamp(t: datetime) -> str:
+    return t.isoformat(timespec="seconds")
 
 
 def actor(principal):
     return {"id": principal.id, "name": principal.name or principal.id}
 
 
-def words(text):
-    return set(re.findall(r"[a-z0-9]{3,}", text.lower())) - {
-        "the", "and", "for", "how", "what", "when", "should", "does", "why", "this", "with", "about",
-    }
-
-
-def compact(text):
-    return " ".join(text.split())
-
-
 def register(ctx):
+    ROOMS.clear()
+    ROOMS.update(load_rooms())    # an invalid room.json stops the pack from loading, with the reason on /admin
+    cleaned = set()               # organisations whose old SOP records are already deleted (this process)
+
+    # ------------------------------------------------------------------ access
     def access(request, *scopes):
         principal = ctx.principal(request)
         if not ((principal.kind == "service" and request.headers.get("authorization", "").startswith("Bearer vrk_"))
@@ -89,208 +89,223 @@ def register(ctx):
         scope = next((item for item in scopes if principal.has(item)), None)
         if scope is None:
             raise PolicyDenied("This key does not have the required simulator role", 403)
-        return ctx.require(request, scope)
+        principal = ctx.require(request, scope)
+        remove_legacy(request, principal.tenant_id)
+        return principal
 
-    def current(request):
-        return ctx.kv.get(request, "scenario", SCENARIO)
+    def remove_legacy(request, tenant):
+        """Delete the old SOP simulator's records of this organisation, once (idempotent, safe to repeat)."""
+        if tenant in cleaned:
+            return
+        if ctx.kv.get(request, *LEGACY_DONE) is None:
+            removed = 0
+            for kind in LEGACY_KINDS:
+                while True:
+                    batch = ctx.kv.list(request, kind, limit=1000)
+                    if not batch:
+                        break
+                    for item in batch:
+                        ctx.kv.delete(request, kind, item["id"])
+                    removed += len(batch)
+            ctx.kv.put(request, *LEGACY_DONE, {"id": LEGACY_DONE[1], "at": stamp(clock()), "removed": removed})
+            if removed:
+                ctx.log.info("removed %s old SOP simulator records for %s", removed, tenant)
+        cleaned.add(tenant)
 
-    def assignment_of(request, assignment_id, principal):
-        item = ctx.kv.get(request, "assignment", str(assignment_id))
+    def room_for(principal, room_id):
+        room = ROOMS.get(room_id)
+        if room is None or not room.open_to(principal.tenant_id):
+            raise PolicyDenied("Room not found", 404)
+        return room
+
+    def load(request, assignment_id, principal):
+        item = ctx.kv.get(request, KIND, str(assignment_id))
         if item is None or (not principal.has(TRAIN) and item["trainee_key_id"] != principal.id):
             raise PolicyDenied("Assignment not found", 404)
         return item
 
-    def write_assignment(request, old, patch, revision):
+    def save(request, old, patch, revision):
         updated = {**old, **patch, "revision": old["revision"] + 1}
-        if old["revision"] != revision or not ctx.kv.compare_put(request, "assignment", old["id"], old, updated):
+        if old["revision"] != revision or not ctx.kv.compare_put(request, KIND, old["id"], old, updated):
             raise PolicyDenied("This assignment changed. Reload it and try again.", 409)
         return updated
 
+    # ------------------------------------------------------------------ scoring helpers
+    def expired(item, at):
+        limit, started = item["room"]["scoring"]["time_limit_s"], item["started_at"]
+        return bool(limit and started and (at - datetime.fromisoformat(started)).total_seconds() > limit)
+
+    def finish(item, at, timed_out=False):
+        sc = item["room"]["scoring"]
+        started = datetime.fromisoformat(item["started_at"]) if item["started_at"] else at
+        passed = not timed_out and item["score"] >= sc["pass_mark"]
+        return {"completed_at": stamp(at), "timed_out": timed_out, "passed": passed,
+                "duration_s": max(0, int((at - started).total_seconds()))}
+
     def view(item, principal):
+        """Trainers and finished attempts see everything. During an attempt the trainee does not see which object
+        a step needs (that is what they are tested on), nor the hints and feedback of steps still to come."""
         if principal.has(TRAIN) or item["completed_at"]:
             return item
-        # Keep the answer key private during scoring. Feedback already earned stays visible.
-        return {**item, "scenario": {key: value for key, value in item["scenario"].items() if key != "rules"}}
+        room = item["room"]
+        guided = room["scoring"]["mode"] == "guided"
+        steps = []
+        for n, step in enumerate(room["steps"]):
+            if n < item["progress"]:                       # done: label shown so the trainee sees their path
+                steps.append({"id": step["id"], "label": step["label"], "done": True})
+            elif n == item["progress"]:
+                steps.append({"id": step["id"], "current": True, "has_hint": bool(step["hint"]),
+                              **({"instruction": step["instruction"]} if guided else {})})
+            else:
+                steps.append({"id": step["id"]})
+        return {**item, "room": {**room, "steps": steps}}
 
+    # ------------------------------------------------------------------ endpoints
     @ctx.router.get("/session")
     def session(request: Request):
         principal = access(request, TRAIN, PRACTICE)
-        return {"actor": actor(principal), "scopes": [scope for scope in (TRAIN, PRACTICE) if principal.has(scope)],
-                "actions": [{"id": key, "label": label} for key, label in ACTIONS.items()]}
+        return {"actor": actor(principal), "scopes": [s for s in (TRAIN, PRACTICE) if principal.has(s)]}
 
-    @ctx.router.get("/documents")
-    def documents(request: Request):
-        access(request, TRAIN)
-        return {"documents": ctx.documents.list(request)}
+    @ctx.router.get("/rooms")
+    def list_rooms(request: Request):
+        principal = access(request, TRAIN)
+        return {"rooms": catalog(ROOMS, principal.tenant_id)}
 
-    @ctx.router.post("/documents")
-    def upload_sop(request: Request, file: UploadFile = File(...)):
-        access(request, TRAIN)
-        filename = Path(file.filename or "").name
-        if Path(filename).suffix.lower() not in (".pdf", ".docx", ".txt"):
-            raise PolicyDenied("Choose a PDF, DOCX or TXT SOP", 422)
-        data = file.file.read(20 * 1024 * 1024 + 1)
-        if not data or len(data) > 20 * 1024 * 1024:
-            raise PolicyDenied("Choose an SOP file up to 20 MB", 422)
-        try:
-            entry = ctx.documents.add(request, filename, data)
-        except ValueError as exc:
-            raise PolicyDenied(str(exc), 422) from exc
-        return {"uid": entry["uid"], "status": entry["status"]}
+    @ctx.router.get("/rooms/{room_id}")
+    def get_room(request: Request, room_id: str):
+        principal = access(request, TRAIN)
+        return room_for(principal, room_id).public()
 
     @ctx.router.get("/trainees")
     def trainees(request: Request):
         access(request, TRAIN)
         return {"trainees": sorted(ctx.active_keys(request, TRAIN, PRACTICE), key=lambda item: item["name"])}
 
-    @ctx.router.get("/documents/{uid}/pages/{page}")
-    def page(request: Request, uid: str, page: int):
-        access(request, TRAIN)
-        doc = ctx.documents.get(request, uid)
-        if not doc or not 1 <= page <= doc["pages"]:
-            raise PolicyDenied("SOP page not found", 404)
-        text = ctx.documents.page_text(request, uid, page)
-        if not text:
-            raise PolicyDenied("This page has no indexed text", 422)
-        return {"text": text, "page": page, "title": doc["title"]}
-
-    @ctx.router.get("/scenario")
-    def scenario(request: Request):
-        access(request, TRAIN)
-        return {"scenario": current(request)}
-
-    @ctx.router.put("/scenario")
-    def publish(request: Request, body: Publish):
-        principal = access(request, TRAIN)
-        previous = current(request)
-        expected = str(body.expected_version) if body.expected_version else None
-        if expected != (previous["version"] if previous else None):
-            raise PolicyDenied("The scenario changed. Reload it before publishing.", 409)
-        if not body.approved or set(body.rules) != set(ACTIONS):
-            raise PolicyDenied("Approve all five cited rules before publishing", 422)
-        doc = ctx.documents.get(request, body.doc_uid)
-        if not doc or doc["status"] != "ready":
-            raise PolicyDenied("Choose an indexed SOP visible to this trainer", 404)
-        rules = {}
-        for action, rule in body.rules.items():
-            text = ctx.documents.page_text(request, body.doc_uid, rule.page) if rule.page <= doc["pages"] else ""
-            if not text or compact(rule.quote) not in compact(text):
-                raise PolicyDenied(f"{ACTIONS[action]} must cite an exact excerpt from the selected SOP page", 422)
-            rules[action] = {**rule.model_dump(), "quote": compact(rule.quote)}
-        updated = {
-            "id": SCENARIO, "title": "Virtual machine isolation", "version": str(uuid4()),
-            "doc_uid": body.doc_uid, "doc_title": doc["title"], "published_at": now(),
-            "published_by": actor(principal), "rules": rules,
-        }
-        if not ctx.kv.compare_put(request, "scenario", SCENARIO, previous, updated):
-            raise PolicyDenied("The scenario changed. Reload it before publishing.", 409)
-        return updated
-
     @ctx.router.get("/assignments")
     def assignments(request: Request):
         principal = access(request, TRAIN, PRACTICE)
+        fields = ("id", "trainee_name", "room_id", "room_title", "assigned_at", "started_at", "completed_at",
+                  "score", "passed", "review")
         return {"assignments": [
-            {key: item[key] for key in ("id", "trainee_name", "assigned_at", "completed_at", "score", "review")}
-            for item in ctx.kv.list(request, "assignment", limit=1000)
+            {k: item.get(k) for k in fields}
+            for item in ctx.kv.list(request, KIND, limit=1000)
             if principal.has(TRAIN) or item["trainee_key_id"] == principal.id
         ]}
 
     @ctx.router.post("/assignments")
-    def assign(request: Request, body: Assignment):
+    def assign(request: Request, body: Assign):
         principal = access(request, TRAIN)
         key = str(body.id)
-        existing = ctx.kv.get(request, "assignment", key)
-        if existing and existing["trainee_key_id"] == body.trainee_key_id \
-                and existing["scenario"]["version"] == str(body.scenario_version):
-            return existing
-        scenario = current(request)
-        if not scenario or scenario["version"] != str(body.scenario_version):
-            raise PolicyDenied("Load the published scenario before assigning it", 409)
-        trainee = next((entry for entry in ctx.active_keys(request, TRAIN, PRACTICE)
-                        if entry["id"] == body.trainee_key_id), None)
+        existing = ctx.kv.get(request, KIND, key)
+        if existing and existing["trainee_key_id"] == body.trainee_key_id and existing["room_id"] == body.room_id \
+                and existing["room"]["revision"] == body.room_revision:
+            return existing                                # same request again (e.g. network retry)
+        room = room_for(principal, body.room_id)
+        if room.revision != body.room_revision:
+            raise PolicyDenied("This room was updated. Reload the room list before assigning it.", 409)
+        trainee = next((k for k in ctx.active_keys(request, TRAIN, PRACTICE) if k["id"] == body.trainee_key_id), None)
         if trainee is None:
             raise PolicyDenied("Choose an active trainee key in this organisation", 422)
-        assignment = {
-            "id": key, "trainee_name": trainee["name"], "trainee_key_id": trainee["id"],
-            "scenario": scenario, "assigned_at": now(), "assigned_by": actor(principal),
-            "completed_at": None, "revision": 0, "progress": 0, "score": 100, "events": [], "review": None,
+        item = {
+            "id": key, "room_id": room.id, "room_title": room.title, "room": room.public(),
+            "trainee_key_id": trainee["id"], "trainee_name": trainee["name"],
+            "assigned_at": stamp(clock()), "assigned_by": actor(principal),
+            "started_at": None, "completed_at": None, "timed_out": False, "passed": None, "duration_s": None,
+            "revision": 0, "progress": 0, "score": room.scoring.start, "mistakes": 0, "hints": 0,
+            "events": [], "review": None,
         }
-        if not ctx.kv.compare_put(request, "assignment", key, None, assignment):
+        if not ctx.kv.compare_put(request, KIND, key, None, item):
             raise PolicyDenied("This assignment ID is already in use", 409)
-        return assignment
+        return item
 
     @ctx.router.get("/assignments/{assignment_id}")
     def get_assignment(request: Request, assignment_id: UUID):
         principal = access(request, TRAIN, PRACTICE)
-        return view(assignment_of(request, assignment_id, principal), principal)
+        item = load(request, assignment_id, principal)
+        at = clock()
+        if not item["completed_at"] and expired(item, at):  # time ran out while nobody was acting
+            item = save(request, item, finish(item, at, timed_out=True), item["revision"])
+        return view(item, principal)
+
+    def own(request, assignment_id):
+        principal = access(request, PRACTICE)
+        item = load(request, assignment_id, principal)
+        if item["trainee_key_id"] != principal.id:
+            raise PolicyDenied("Assignment not found", 404)
+        return principal, item
+
+    @ctx.router.post("/assignments/{assignment_id}/start")
+    def start(request: Request, assignment_id: UUID, body: Revision):
+        principal, item = own(request, assignment_id)
+        if item["started_at"]:
+            return view(item, principal)                   # already started: pressing Start again is harmless
+        return view(save(request, item, {"started_at": stamp(clock())}, body.revision), principal)
 
     @ctx.router.put("/assignments/{assignment_id}/actions")
-    def perform(request: Request, assignment_id: UUID, body: Action):
-        principal = access(request, PRACTICE)
-        item = assignment_of(request, assignment_id, principal)
-        if item["trainee_key_id"] != principal.id:
-            raise PolicyDenied("Assignment not found", 404)
-        if any(event["id"] == str(body.id) for event in item["events"]):
-            return view(item, principal)
+    def act(request: Request, assignment_id: UUID, body: Act):
+        principal, item = own(request, assignment_id)
+        if any(e["id"] == str(body.id) for e in item["events"]):
+            return view(item, principal)                   # the same tap, sent twice
         if item["completed_at"]:
             raise PolicyDenied("This simulation has already ended", 409)
+        if not item["started_at"]:
+            raise PolicyDenied("Start the simulation first", 409)
         if item["revision"] != body.revision:
             raise PolicyDenied("This assignment changed. Reload it and try again.", 409)
-        # Completed actions are harmless if a controller activates the same target twice.
-        action_order = tuple(ACTIONS)
-        if action_order.index(body.action) < item["progress"]:
-            return view(item, principal)
-        expected = action_order[item["progress"]]
-        passed = body.action == expected
-        reference = item["scenario"]["rules"][expected]
-        entry = {"id": str(body.id), "action": body.action, "passed": passed, "at": now(),
-                 "feedback": reference["feedback"], "quote": reference["quote"], "page": reference["page"]}
-        progress = item["progress"] + int(passed)
-        delta = 0 if passed else 10
-        updated = write_assignment(request, item, {
-            "progress": progress, "completed_at": now() if progress == len(ACTIONS) else None,
-            "score": max(0, item["score"] - delta), "events": [*item["events"], entry],
-        }, body.revision)
-        return view(updated, principal)
+        room = item["room"]
+        objects = {o["id"]: o for o in room["scene"]["objects"] if o["interactive"]}
+        if body.object_id not in objects:
+            raise PolicyDenied("Unknown object in this room", 422)
+        at = clock()
+        if expired(item, at):
+            return view(save(request, item, finish(item, at, timed_out=True), body.revision), principal)
+        step = room["steps"][item["progress"]]
+        right = body.object_id == step["target"]
+        sc = room["scoring"]
+        entry = {"id": str(body.id), "at": stamp(at), "step": step["id"], "object_id": body.object_id,
+                 "object_label": objects[body.object_id]["label"], "correct": right,
+                 "feedback": (step["on_right"] if right else step["on_wrong"])}
+        patch = {"events": [*item["events"], entry],
+                 "progress": item["progress"] + int(right),
+                 "score": item["score"] if right else max(0, item["score"] - sc["penalty"]),
+                 "mistakes": item["mistakes"] + int(not right)}
+        if patch["progress"] == len(room["steps"]):
+            patch.update(finish({**item, **patch}, at))
+        return view(save(request, item, patch, body.revision), principal)
 
-    @ctx.router.post("/assignments/{assignment_id}/coach")
-    def coach(request: Request, assignment_id: UUID, body: Coach):
-        principal = access(request, PRACTICE)
-        item = assignment_of(request, assignment_id, principal)
-        if item["trainee_key_id"] != principal.id:
-            raise PolicyDenied("Assignment not found", 404)
-        query = words(body.query)
-        matches = []
-        for key, rule in item["scenario"]["rules"].items():
-            count = len(query & words(f'{ACTIONS[key]} {rule["quote"]}'))
-            if count:
-                matches.append((count, rule))
-        ordered = sorted(matches, key=lambda match: -match[0])
-        return {"source": item["scenario"]["doc_title"],
-                "passages": [{"page": rule["page"], "quote": rule["quote"]} for _, rule in ordered[:2]]}
+    @ctx.router.post("/assignments/{assignment_id}/hint")
+    def hint(request: Request, assignment_id: UUID, body: Revision):
+        principal, item = own(request, assignment_id)
+        if item["completed_at"] or not item["started_at"]:
+            raise PolicyDenied("Hints are available during the simulation", 409)
+        step = item["room"]["steps"][item["progress"]]
+        if not step["hint"]:
+            raise PolicyDenied("This step has no hint", 404)
+        updated = save(request, item, {"hints": item["hints"] + 1}, body.revision)
+        return {"hint": step["hint"], "assignment": view(updated, principal)}
 
     @ctx.router.put("/assignments/{assignment_id}/review")
     def review(request: Request, assignment_id: UUID, body: Review):
         principal = access(request, TRAIN)
-        item = assignment_of(request, assignment_id, principal)
+        item = load(request, assignment_id, principal)
         if not item["completed_at"]:
-            raise PolicyDenied("Complete the simulation before recording a trainer review", 409)
+            raise PolicyDenied("The trainee has not finished this simulation yet", 409)
         existing = item["review"]
         if existing and existing["by"]["id"] == principal.id and existing["note"] == body.note \
                 and existing["decision"] == body.decision:
             return item
         if existing:
             raise PolicyDenied("This scorecard already has a trainer review", 409)
-        return write_assignment(request, item, {
-            "review": {"decision": body.decision, "note": body.note, "at": now(), "by": actor(principal)},
+        return save(request, item, {
+            "review": {"decision": body.decision, "note": body.note, "at": stamp(clock()), "by": actor(principal)},
         }, body.revision)
 
     @ctx.router.get("/assignments/{assignment_id}/export")
     def export(request: Request, assignment_id: UUID):
-        item = assignment_of(request, assignment_id, access(request, TRAIN))
+        item = load(request, assignment_id, access(request, TRAIN))
         if not item["completed_at"]:
-            raise PolicyDenied("Complete the simulation before exporting a scorecard", 409)
+            raise PolicyDenied("The trainee has not finished this simulation yet", 409)
         return JSONResponse({**item, "purpose": "Simulation readiness only"}, headers={
             "Cache-Control": "no-store",
-            "Content-Disposition": f'attachment; filename="loto-{assignment_id}.json"',
+            "Content-Disposition": f'attachment; filename="room-{item["room_id"]}-{assignment_id}.json"',
         })

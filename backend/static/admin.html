@@ -235,7 +235,7 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
   try {
     const role = $(panel + '-role').value;
     const scopes = [pack + ':' + role];
-    if ((pack === 'safety_simulator' && role === 'train') || (pack === 'cold_chain' && role === 'publish')) {
+    if (pack === 'cold_chain' && role === 'publish') {
       scopes.push('knowledge:read', 'knowledge:write');
     }
     if (pack === 'cold_chain' && role === 'receive') scopes.push('ai:vision', 'ai:speech');

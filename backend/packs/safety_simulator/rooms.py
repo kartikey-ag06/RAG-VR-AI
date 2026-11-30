@@ -113,6 +113,8 @@ class Scoring(Strict):
     penalty: int = Field(10, ge=0, le=1000)            # points lost per wrong selection
     pass_mark: int = Field(80, ge=0, le=1000)          # score needed to pass
     time_limit_s: Optional[int] = Field(None, ge=30, le=4 * 3600)   # None = no limit
+    # guided: the trainee sees each step's instruction. exam: only "Step 3 of 8" - they must know the procedure.
+    mode: Literal["guided", "exam"] = "guided"
 
     @model_validator(mode="after")
     def _marks(self):

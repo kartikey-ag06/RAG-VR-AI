@@ -1,15 +1,12 @@
 {
   "id": "safety_simulator",
-  "name": "VR Micro-RAG Safety Simulator",
-  "version": "1.0.0",
+  "name": "VR Safety Simulator",
+  "version": "2.0.0",
   "kind": "pack",
   "core": ">=1.2,<2.0",
   "default_on": false,
-  "description": "Trainer-approved LOTO simulation, trainee assignments, cited feedback and scorecards",
-  "requires_scopes": [
-    "knowledge:read",
-    "knowledge:write"
-  ],
+  "description": "VR training rooms per client: trainers assign rooms, trainees practise ordered steps, scored scorecards",
+  "requires_scopes": [],
   "provides_scopes": [
     "safety_simulator:train",
     "safety_simulator:practice"
