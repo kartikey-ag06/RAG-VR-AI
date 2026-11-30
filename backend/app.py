@@ -553,7 +553,8 @@ def _import_old_question_log(journal):
 KERNEL = Kernel(identity=IDENTITY, modules=MODULES, config=CONFIG, prompts=PROMPTS, ai=AI, bus=BUS, kv=KV,
                 search=lambda q, k, tag, user: SEARCH.search(q, k, tag=tag, user=user),
                 page_url=lambda uid, page: f"/api/v1/documents/{uid}/pages/{page}.jpg",
-                store=STORE, can_see=AUTH.can_see_doc, journal=SERVICES.get("journal"), emit=emit, aliases=ALIASES)
+                store=STORE, can_see=AUTH.can_see_doc, journal=SERVICES.get("journal"), emit=emit, aliases=ALIASES,
+                blobs=SERVICES.get("blobs"), keys=SERVICES.get("keys"))
 
 
 def _report_kinds():
@@ -587,6 +588,41 @@ def _own_doc(uid):
     """A document of the CURRENT tenant, or None (another tenant's document looks like it does not exist)."""
     e = STORE.doc_entry(uid) if re.fullmatch(r"[0-9a-f]{12}", uid or "") else None
     return e if e and doc_tenant(e) == current_tenant() else None
+
+
+@app.get("/qsr-opening")
+def qsr_opening_page():
+    return FileResponse(BACKEND_DIR / "packs" / "qsr_opening" / "static" / "dashboard.html", headers=NO_CACHE)
+
+
+@app.get("/qsr-opening/app.js")
+def qsr_opening_script():
+    return FileResponse(BACKEND_DIR / "packs" / "qsr_opening" / "static" / "app.js",
+                        media_type="text/javascript", headers=NO_CACHE)
+
+
+@app.get("/cold-chain")
+def cold_chain_page():
+    return FileResponse(BACKEND_DIR / "packs" / "cold_chain" / "static" / "dashboard.html", headers=NO_CACHE)
+
+
+@app.get("/cold-chain/app.js")
+def cold_chain_script():
+    return FileResponse(BACKEND_DIR / "packs" / "cold_chain" / "static" / "app.js",
+                        media_type="text/javascript", headers=NO_CACHE)
+
+
+@app.get("/safety-simulator")
+def safety_simulator_page():
+    return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / "dashboard.html", headers=NO_CACHE)
+
+
+@app.get("/safety-simulator/{asset}")
+def safety_simulator_asset(asset: str):
+    if asset not in ("app.js", "room.js"):
+        return Response(status_code=404)
+    return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / asset,
+                        media_type="text/javascript", headers=NO_CACHE)
 
 
 # ---------------------------------------------------------------- admin: users (RBAC) + status

@@ -5,6 +5,7 @@ Packs import only from here:
 """
 from .context import (Answer, BudgetExceeded, Config, CoreContext, Events, Kv, Llm, ModuleDisabled, Passage,
                       PolicyDenied, Principal, SdkError)
+from .evidence import normalize_evidence_jpeg
 from .events import CORE_EVENTS, Event, check_event_name
 from .manifest import ConfigItem, Manifest, McpTool, load_manifest
 from .scopes import CORE_SCOPES
@@ -15,5 +16,5 @@ __all__ = [
     "CoreContext", "Llm", "Kv", "Config", "Events", "Principal", "Passage", "Answer",
     "SdkError", "PolicyDenied", "ModuleDisabled", "BudgetExceeded",
     "Manifest", "ConfigItem", "McpTool", "load_manifest",
-    "Event", "CORE_EVENTS", "check_event_name", "CORE_SCOPES",
+    "normalize_evidence_jpeg", "Event", "CORE_EVENTS", "check_event_name", "CORE_SCOPES",
 ]

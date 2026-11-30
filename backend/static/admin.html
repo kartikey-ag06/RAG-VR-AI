@@ -48,12 +48,54 @@
 
   <div class="card"><h2>Organisation</h2>
     <div class="row"><span class="muted">Show packs and settings for</span><select id="tenant"></select>
-      <span class="muted">(each organisation = one tenant; its data, switches and settings are separate)</span></div></div>
+      <span class="muted">(each organisation = one tenant; its data, switches and settings are separate)</span></div>
+    <form id="tenant-create-form" class="row" style="margin-top:8px">
+      <label>Organisation ID <input id="tenant-create-id" required maxlength="40" pattern="[a-z][a-z0-9\-]{1,39}" placeholder="receiving-pilot"></label>
+      <label>Organisation name <input id="tenant-create-name" required maxlength="100"></label>
+      <button>Create organisation</button>
+    </form>
+    <p id="tenant-create-message" class="muted" role="status"></p></div>
 
   <div class="card"><h2>Packs &amp; capabilities</h2>
     <div class="muted">Switch a feature on or off for the organisation above. Off = its pages, URLs and MCP tools disappear for
       that organisation at once (no redeploy). Core features (search, answers, files, admin) can never be switched off.</div>
     <div id="packs" style="margin-top:8px"></div></div>
+
+  <div class="card" id="qsr-admin" hidden><h2>QSR opening audit pilot</h2>
+    <p class="muted">Select an organisation above and enable QSR Franchise Opening Auditor in Packs. Use separate QSR access keys for each operator, reviewer and publisher.</p>
+    <form id="qsr-key-form" class="row" style="margin-top:8px">
+      <label>Key name <input id="qsr-key-name" required maxlength="100"></label>
+      <label>QSR role <select id="qsr-role"><option value="publish">Checklist publisher</option><option value="operate">Store operator</option><option value="review">HQ reviewer</option></select></label>
+      <button>Create access key</button>
+      <a href="/qsr-opening" style="color:var(--accent)">Open QSR workspace</a>
+    </form>
+    <p id="qsr-message" class="muted" role="status"></p>
+    <div id="qsr-secret" class="tokenbox"></div>
+  </div>
+
+  <div class="card" id="cold-chain-admin" hidden><h2>Cold-Chain Receiving</h2>
+    <p class="muted">Enable the pack for the selected organisation. Use separate keys for the receiver, QA reviewer and SKU rule publisher.</p>
+    <form id="cold-chain-key-form" class="row" style="margin-top:8px">
+      <label>Key name <input id="cold-chain-key-name" required maxlength="100"></label>
+      <label>Cold-Chain role <select id="cold-chain-role"><option value="receive">Receiver</option><option value="review">QA reviewer</option><option value="publish">SKU rule publisher</option></select></label>
+      <button>Create access key</button>
+      <a href="/cold-chain" style="color:var(--accent)">Open Cold-Chain workspace</a>
+    </form>
+    <p id="cold-chain-message" class="muted" role="status"></p>
+    <div id="cold-chain-secret" class="tokenbox"></div>
+  </div>
+
+  <div class="card" id="safety-simulator-admin" hidden><h2>VR Safety Simulator</h2>
+    <p class="muted">Enable the simulator for the selected organisation. Create a trainer key and a separate practice key for each trainee.</p>
+    <form id="safety-simulator-key-form" class="row" style="margin-top:8px">
+      <label>Key name <input id="safety-simulator-key-name" required maxlength="100"></label>
+      <label>Simulator role <select id="safety-simulator-role"><option value="train">Trainer</option><option value="practice">Trainee</option></select></label>
+      <button>Create access key</button>
+      <a href="/safety-simulator" style="color:var(--accent)">Open simulator workspace</a>
+    </form>
+    <p id="safety-simulator-message" class="muted" role="status"></p>
+    <div id="safety-simulator-secret" class="tokenbox"></div>
+  </div>
 
   <div class="card"><h2>Settings</h2>
     <div class="muted">Global value &lt; organisation value. Leave empty and press <b>Reset</b> to go back to the inherited value.
@@ -76,6 +118,7 @@ try { $('tok').value = localStorage.getItem('vr-admin-token') || ''; } catch {}
 const H = () => Object.assign({ 'Content-Type': 'application/json' }, $('tok').value ? { 'X-VR-Token': $('tok').value } : {});
 const api = async (u, o = {}) => { const r = await fetch(u, Object.assign({ cache: 'no-store', headers: H() }, o)); return [r.ok, await r.json().catch(() => ({}))]; };
 let types = {};
+const sectorPanels = [['qsr', 'qsr_opening'], ['cold-chain', 'cold_chain'], ['safety-simulator', 'safety_simulator']];
 
 async function load() {
   const [, st] = await api('/api/admin/status');
@@ -95,6 +138,7 @@ async function load() {
     form();
   }
   if (st.admin) await core();
+  else for (const [panel] of sectorPanels) $(panel + '-admin').hidden = true;
   $('mcp').textContent = JSON.stringify({ mcpServers: { "vr-rag": { type: "http", url: location.origin + '/mcp', headers: st.mcp.token_required ? { Authorization: 'Bearer <MCP_TOKEN>' } : undefined } } }, null, 2);
 }
 const T = () => $('tenant').value || 'default';
@@ -111,6 +155,11 @@ async function core() {
       <td>${esc(m.kind || '')}</td><td>${esc(m.version || '-')}</td><td>${badge(m.state)}</td>
       <td class="muted">${esc((m.subscribes || []).join(', ') || '-')}</td><td class="muted">${esc((m.mcp_tools || []).join(', ') || '-')}</td>
       <td><input type="checkbox" data-pack="${esc(m.id)}" ${m.enabled ? 'checked' : ''} ${m.state !== 'loaded' || m.broken ? 'disabled' : ''}></td></tr>`).join('') + '</table>';
+  for (const [panel, pack] of sectorPanels) {
+    const module = (p.packs || []).find((entry) => entry.id === pack);
+    $(panel + '-admin').hidden = !module;
+    $(panel + '-key-form').querySelector('button').disabled = !module?.enabled || module.state !== 'loaded';
+  }
   const [, c] = await api('/api/core/config?tenant_id=' + encodeURIComponent(T()));
   const vals = {}; (c.values || []).forEach((v) => { vals[v.scope + '|' + v.key] = v.value; });
   const shown = (v) => v === undefined ? '' : (typeof v === 'string' ? v : JSON.stringify(v));
@@ -132,7 +181,54 @@ function parseVal(raw, type) {
   if (type === 'integer' || type === 'number') return Number(raw);
   return JSON.parse(raw);
 }
-$('tenant').onchange = core;
+$('tenant').onchange = () => {
+  for (const [panel] of sectorPanels) {
+    $(panel + '-secret').textContent = '';
+    $(panel + '-secret').style.display = 'none';
+    $(panel + '-message').textContent = '';
+  }
+  core();
+};
+$('tenant-create-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  button.disabled = true;
+  try {
+    const [ok, result] = await api('/api/core/tenants', { method: 'POST', body: JSON.stringify({
+      id: $('tenant-create-id').value.trim(), name: $('tenant-create-name').value.trim(),
+    }) });
+    if (!ok) throw new Error(result.error || 'Could not create the organisation.');
+    await core();
+    $('tenant').value = result.tenant.id;
+    await core();
+    $('tenant-create-message').textContent = 'Organisation created. Enable the required sector under Packs.';
+  } catch (error) { $('tenant-create-message').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  const organisation = T();
+  button.disabled = true;
+  const secret = $(panel + '-secret');
+  const message = $(panel + '-message');
+  secret.textContent = '';
+  secret.style.display = 'none';
+  try {
+    const role = $(panel + '-role').value;
+    const scopes = [pack + ':' + role];
+    if (pack === 'safety_simulator' && role === 'train') scopes.push('knowledge:read', 'knowledge:write');
+    const [ok, result] = await api('/api/core/keys', { method: 'POST', body: JSON.stringify({
+      tenant_id: organisation, name: $(panel + '-key-name').value.trim(), scopes,
+    }) });
+    if (!ok) throw new Error(result.error || 'Could not create the key.');
+    if (T() !== organisation) return;
+    secret.textContent = result.secret;
+    secret.style.display = 'block';
+    message.textContent = 'Key for ' + organisation + '. Copy it now and share it with the assigned person.';
+  } catch (error) { if (T() === organisation) message.textContent = error.message; }
+  finally { await core(); }
+};
 document.addEventListener('change', async (e) => {
   const t = e.target.closest('[data-pack]');
   if (!t) return;

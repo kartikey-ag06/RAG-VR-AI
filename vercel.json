@@ -20,6 +20,30 @@
       "destination": "https://vr-rag-backend.onrender.com/procops"
     },
     {
+      "source": "/qsr-opening",
+      "destination": "https://vr-rag-backend.onrender.com/qsr-opening"
+    },
+    {
+      "source": "/qsr-opening/:path*",
+      "destination": "https://vr-rag-backend.onrender.com/qsr-opening/:path*"
+    },
+    {
+      "source": "/cold-chain",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain"
+    },
+    {
+      "source": "/cold-chain/app.js",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain/app.js"
+    },
+    {
+      "source": "/safety-simulator",
+      "destination": "https://vr-rag-backend.onrender.com/safety-simulator"
+    },
+    {
+      "source": "/safety-simulator/:path*",
+      "destination": "https://vr-rag-backend.onrender.com/safety-simulator/:path*"
+    },
+    {
       "source": "/healthcare",
       "destination": "https://vr-rag-backend.onrender.com/healthcare"
     },

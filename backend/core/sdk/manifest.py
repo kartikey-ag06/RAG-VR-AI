@@ -59,6 +59,7 @@ class Manifest(BaseModel):
     core: str = Field(description="compatible Core SDK range, e.g. '>=1.0,<2.0'")
     description: str = ""
     depends_on: list[str] = Field(default_factory=list, description="ids of capabilities this needs")
+    default_on: bool = True
     requires_scopes: list[str] = Field(default_factory=list, description="Core scopes the module calls with")
     provides_scopes: list[str] = Field(default_factory=list, description="new scopes, '<id>:<action>'")
     subscribes: list[str] = Field(default_factory=list, description="event names it listens to")

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Cold-Chain Receiving · RAG-VR-AI</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1722;--surface:#152435;--line:#385067;--text:#f0f7fc;--muted:#bacada;--accent:#96dafe;--ok:#9ce4ca;--hold:#ffd491;--bad:#ffb2a7}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:clamp(16px,4vw,48px)}
+header,.actions,.summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+header{margin-bottom:1.6rem}nav{margin-bottom:1rem}
+h1,h2,h3,p,ul,dl{margin:0}h1{font-size:clamp(1.65rem,5.3vw,2.65rem);letter-spacing:-.04em;line-height:1.12}
+h2{font-size:1.3rem}h3{font-size:1.05rem}small,.muted{color:var(--muted)}
+section,article,form.panel{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:clamp(15px,3vw,24px);margin-bottom:1rem}
+.stack>*+*{margin-top:.75rem}.actions{justify-content:flex-start}
+label{display:grid;gap:.25rem;font-weight:600;font-size:.92rem}
+input,textarea,select,button{min-height:46px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;padding:.45rem .7rem}
+input,textarea,select{width:100%;min-width:0}textarea{resize:vertical}
+button{cursor:pointer;font-weight:650}button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--accent);color:#0c2234;border-color:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.75rem}
+.pill{display:inline-flex;border:1px solid currentColor;padding:.18rem .6rem;border-radius:999px;font-weight:650;font-size:.88rem}
+.accepted,.released{color:var(--ok)}.hold{color:var(--hold)}.rejected,#message[data-error=true]{color:var(--bad)}.pending{color:var(--muted)}
+#message{margin-bottom:1rem}#message:empty{display:none}
+video,img.evidence{width:min(100%,480px);max-height:360px;object-fit:contain;background:#0b121b;border-radius:8px;display:block}
+.wrap{overflow-wrap:anywhere}ul{padding-left:1.3rem}
+</style>
+<script src="/cold-chain/app.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Cold-Chain Receiving</h1><p id="identity" class="muted">RAG-VR-AI</p></div>
+    <button id="sign-out" type="button" hidden>Sign out</button>
+  </header>
+  <p id="message" role="status" aria-live="polite"></p>
+  <form id="sign-in" class="panel stack">
+    <h2>Open your workspace</h2>
+    <label>Cold-Chain access key<input id="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <button class="primary">Continue</button>
+  </form>
+  <nav id="views" class="actions" aria-label="Cold-Chain views" hidden></nav>
+  <div id="work"></div>
+</main>
+</body>
+</html>

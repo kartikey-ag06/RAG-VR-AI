@@ -190,6 +190,20 @@ class DB:
         self.x("INSERT INTO app_data(tenant_id, kind, id, data) VALUES (%s, %s, %s, %s) ON CONFLICT (tenant_id, kind, id) "
                "DO UPDATE SET data = EXCLUDED.data, updated = now()", (t, kind, str(id_), json.dumps(data)))
 
+    def kv_compare_put(self, kind, id_, previous, data):
+        key = (tenant_for_kind(kind), kind, str(id_))
+        if previous is None:
+            return bool(self.q(
+                "INSERT INTO app_data(tenant_id, kind, id, data) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (tenant_id, kind, id) DO NOTHING RETURNING id",
+                (*key, json.dumps(data)),
+            ))
+        return bool(self.q(
+            "UPDATE app_data SET data = %s, updated = now() "
+            "WHERE tenant_id = %s AND kind = %s AND id = %s AND data = %s::jsonb RETURNING id",
+            (json.dumps(data), *key, json.dumps(previous)),
+        ))
+
     def kv_get(self, kind, id_):
         r = self.q("SELECT data FROM app_data WHERE tenant_id = %s AND kind = %s AND id = %s",
                    (tenant_for_kind(kind), kind, str(id_)))

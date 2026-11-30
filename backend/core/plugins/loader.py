@@ -109,7 +109,7 @@ class PackLoader:
         # register the module (and its URL prefixes) BEFORE running its code, so its routes are gated from the start
         prefixes = (m.route_prefix,) + tuple(m.legacy_routes) + tuple(m.route_aliases)
         try:
-            self.kernel.modules.add(Module(m.id, m.name, m.kind, prefixes, m.description))
+            self.kernel.modules.add(Module(m.id, m.name, m.kind, prefixes, m.description, default_on=m.default_on))
         except ValueError as e:
             return self._set(m.id, "invalid", str(e), m, path)
         for old, new in m.route_aliases.items():

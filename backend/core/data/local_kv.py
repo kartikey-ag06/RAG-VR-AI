@@ -47,6 +47,16 @@ class LocalKV:
             d[str(id_)] = {"data": data, "updated": time.time()}
             self._save(kind, d)
 
+    def kv_compare_put(self, kind, id_, previous, data):
+        with self.lock:
+            records = self._load(kind)
+            key = str(id_)
+            if records.get(key, {}).get("data") != previous:
+                return False
+            records[key] = {"data": data, "updated": time.time()}
+            self._save(kind, records)
+            return True
+
     def kv_get(self, kind, id_):
         with self.lock:
             r = self._load(kind).get(str(id_))

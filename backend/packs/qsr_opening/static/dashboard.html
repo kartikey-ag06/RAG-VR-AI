@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>QSR Opening Audit · RAG-VR-AI</title>
+<style>
+:root{color-scheme:dark;--bg:#101719;--surface:#192427;--line:#3b4d50;--text:#f1f6f4;--muted:#aebfbc;--accent:#a0edce;--bad:#ffb295;--warn:#ffda95}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:clamp(16px,4vw,48px)}
+header,.row,.actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:2rem}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(1.7rem,5vw,2.5rem);line-height:1.12;letter-spacing:-.035em}
+h2{font-size:1.2rem}h3{font-size:1rem}.muted,small{color:var(--muted)}
+section,article,form.panel{padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:1rem}
+.stack>*+*{margin-top:.75rem}
+label{display:grid;gap:.25rem;font-weight:600;font-size:.91rem}
+input,select,button,textarea{font:inherit;color:inherit;min-height:44px;border-radius:7px;border:1px solid var(--line);background:var(--bg);padding:.5rem .75rem}
+input,select,textarea{width:100%}textarea{min-height:70px;resize:vertical}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--accent);color:#10231c;border-color:transparent}
+a{color:var(--accent)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:.75rem}
+.summary{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.status{font-weight:700}.passed{color:var(--accent)}.failed,#message[data-error=true]{color:var(--bad)}.pending{color:var(--warn)}
+video,img.evidence{display:block;width:min(100%,460px);max-height:370px;object-fit:contain;border-radius:8px;background:#0a1112}
+progress{width:100%;accent-color:var(--accent)}
+#message{margin-bottom:1rem}#message:empty{display:none}
+[hidden]{display:none!important}
+</style>
+<script src="/qsr-opening/app.js" defer></script>
+</head>
+<body>
+<main>
+  <header><div><h1>QSR Opening Audit</h1><p id="identity" class="muted">RAG-VR-AI</p></div><button id="sign-out" hidden>Sign out</button></header>
+  <p id="message" role="status" aria-live="polite"></p>
+  <form id="sign-in" class="panel stack">
+    <h2>Open your workspace</h2>
+    <label for="key">QSR access key<input id="key" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <button class="primary">Continue</button>
+  </form>
+  <nav id="views" class="actions" aria-label="QSR workspace" hidden style="margin-bottom:1rem"></nav>
+  <div id="work"></div>
+</main>
+</body>
+</html>

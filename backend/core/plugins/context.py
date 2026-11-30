@@ -5,6 +5,7 @@ Every call passes the policy gate before it does anything:
 and the AI calls also spend the tenant's AI budget (core.ai gateway). A module never sees the AI key, the database,
 or another module's records.
 """
+import hashlib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -44,6 +45,8 @@ class Kernel:
     journal: Any = None                # core.data journal (append-only logs)
     emit: Callable = lambda name, data, tenant_id=None: None     # publish a Core event
     report_kinds: Dict[str, dict] = field(default_factory=dict)  # kind -> {module, label, instructions}
+    blobs: Any = None
+    keys: Any = None
     aliases: Dict[str, tuple] = field(default_factory=dict)      # old prefix -> (module_id, new full prefix)
 
 
@@ -118,11 +121,35 @@ class _Kv:
     def put(self, rot, kind, id, data):
         return self._run(rot, lambda: self.ctx.kernel.kv.kv_put(self._kind(kind), str(id), data))
 
+    def compare_put(self, rot, kind, id, previous, data):
+        return self._run(rot, lambda: self.ctx.kernel.kv.kv_compare_put(self._kind(kind), str(id), previous, data))
+
     def list(self, rot, kind, limit=100):
         return self._run(rot, lambda: self.ctx.kernel.kv.kv_list(self._kind(kind))[:max(1, min(1000, limit))])
 
     def delete(self, rot, kind, id):
         return self._run(rot, lambda: self.ctx.kernel.kv.kv_delete(self._kind(kind), str(id)))
+
+
+class _Evidence:
+    """Private, content-addressed JPEGs scoped to a tenant and pack."""
+
+    def __init__(self, ctx: "ModuleContext"):
+        self.ctx = ctx
+
+    def _key(self, request, digest):
+        self.ctx.check_enabled(request)
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise PolicyDenied("Invalid evidence reference", 400)
+        return f"evidence/{_tenant_of(request)}/{self.ctx.module_id}/{digest}.jpg"
+
+    def put(self, request, data: bytes) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        self.ctx.kernel.blobs.put(self._key(request, digest), data, content_type="image/jpeg")
+        return digest
+
+    def get(self, request, digest: str) -> Optional[bytes]:
+        return self.ctx.kernel.blobs.get(self._key(request, digest))
 
 
 class _Config:
@@ -192,6 +219,13 @@ class _Documents:
 
     def page_text(self, request, uid, page, original=False) -> Optional[str]:
         return self._store.page_text(uid, int(page), original=original) if self._visible(request, uid) else None
+
+    def add(self, request, filename, data):
+        principal = self.ctx.require(request, "knowledge:write")
+        entry = self._store.add(filename, data, tenant_id=principal.tenant_id)
+        self.ctx.kernel.emit("document.added", {"doc_uid": entry["uid"], "name": entry["name"],
+                                               "source": self.ctx.module_id}, tenant_id=principal.tenant_id)
+        return entry
 
     def page_image(self, request, uid, page, original=False):
         """Path of the page picture (JPEG), or None."""
@@ -297,6 +331,7 @@ class ModuleContext:
         self.router = APIRouter()                     # mounted at /api/v1/packs/<module_id> by the loader
         self.log = logging.getLogger(f"vr_rag.{manifest.id}")
         self.llm, self.kv, self.config = _Llm(self), _Kv(self), _Config(self)
+        self.evidence = _Evidence(self)
         self.events, self.prompts = _Events(self), _Prompts(self)
         self.documents, self.journal, self.reports = _Documents(self), _Journal(self), _Reports(self)
         self._legacy = legacy
@@ -328,6 +363,13 @@ class ModuleContext:
         return self.kernel.identity.resolve(request)[1]
 
     # ------------------------------------------------------------ knowledge
+    def active_keys(self, request, caller_scope: str, member_scope: str) -> list:
+        principal = self.require(request, caller_scope)
+        if member_scope not in self.manifest.provides_scopes:
+            raise PolicyDenied("The requested role does not belong to this pack", 403)
+        return [{"id": entry["id"], "name": entry["name"]} for entry in self.kernel.keys.list(principal.tenant_id)
+                if not entry["revoked"] and member_scope in entry["scopes"]]
+
     def search(self, request, query: str, *, k: int = 6, filters: Optional[dict] = None) -> list:
         user = self._user(request, "knowledge:read")
         tag = str((filters or {}).get("tags") or "")[:80]

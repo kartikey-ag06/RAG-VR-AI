@@ -1,0 +1,14 @@
+{
+  "id": "cold_chain",
+  "name": "Cold-Chain Receiving",
+  "version": "1.0.0",
+  "kind": "pack",
+  "core": ">=1.2,<2.0",
+  "default_on": false,
+  "description": "Purchase-order receiving, pallet evidence and QA quarantine disposition",
+  "provides_scopes": [
+    "cold_chain:receive",
+    "cold_chain:review",
+    "cold_chain:publish"
+  ]
+}
