@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Product document library</title>
+<style>body{max-width:48rem;margin:3rem auto;padding:0 1rem;font:1rem/1.5 system-ui;color:#203630}input,select,button{font:inherit;padding:.4rem;margin:.25rem}article{white-space:pre-wrap}</style>
+<main><h1>Product document library</h1><form id="login">
+<label>Member credential <input id="credential" required type="password"></label><button>Open library</button></form>
+<label>Product <select id="product"></select></label><label>Document <select id="doc"></select></label>
+<label>Page <input id="page" type="number" value="1" min="1" max="1"></label>
+<p id="status" role="status"></p><article id="content"></article></main>
+<script>
+const el=id=>document.getElementById(id);
+let generation=0;
+async function get(path) {
+  const r=await fetch(path,{headers:{'X-VR-Token':el('credential').value.trim()},cache:'no-store'});
+  if(!r.ok) throw Error('Access unavailable (HTTP '+r.status+').');
+  return r.json();
+}
+const base=()=>'/api/products/'+encodeURIComponent(el('product').value)+'/documents';
+async function open(level){
+  const run=++generation;
+  el('content').textContent='';
+  el('status').textContent='';
+  if(level<2) el('doc').replaceChildren();
+  if(level===0) el('product').replaceChildren();
+  try{
+    if(level===0){
+      const products=await get('/api/my-products'); if(run!==generation)return;
+      for(const p of products)el('product').add(new Option(p.name,p.id));
+    }
+    if(!el('product').value){el('status').textContent='No assigned products.';return;}
+    if(level<2){
+      const docs=await get(base()); if(run!==generation)return;
+      for(const d of docs){const opt=new Option(d.title||d.name,d.uid);opt.dataset.pages=d.pages;el('doc').add(opt);}
+    }
+    if(!el('doc').value){el('status').textContent='No documents shared with this product.';return;}
+    if(level<3)el('page').value=1;
+    el('page').max=el('doc').selectedOptions[0].dataset.pages;
+    const page=await get(base()+'/'+encodeURIComponent(el('doc').value)+'/pages/'+encodeURIComponent(el('page').value));
+    if(run===generation)el('content').textContent=page.text||'No text on this page.';
+  }catch(e){if(run===generation)el('status').textContent=e.message;}
+}
+el('login').onsubmit=e=>{e.preventDefault();open(0);};
+el('credential').oninput=()=>{++generation;el('product').replaceChildren();el('doc').replaceChildren();el('content').textContent='';};
+el('product').onchange=()=>open(1);el('doc').onchange=()=>open(2);el('page').onchange=()=>open(3);
+</script></html>

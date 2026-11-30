@@ -233,7 +233,7 @@ class RagVrWearablesModule : Module() {
       }
     }
     try {
-      val maxBytes = 600 * 1024
+      val maxBytes = 510 * 1024
       var scale = minOf(1f, 1400f / maxOf(source.width, source.height))
       while (scale >= 0.25f) {
         val scaled = if (scale < 0.999f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true) else source

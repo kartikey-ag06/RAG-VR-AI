@@ -48,4 +48,7 @@ def post(url, json=None, stream=False, **kw):
 
 backend.HTTP.post = post
 backend.HTTP.get = lambda url, **kw: Resp(payload={"data": [{"id": "llama-3.3-70b-versatile"}]})
+# This fixture supplies ranked passages and tests the HTTP client. Keep model downloads
+# and background embedding jobs out of the server's startup timing.
+backend.load_embeddings = lambda: None
 uvicorn.run(backend.app, host="127.0.0.1", port=port, log_level="warning")

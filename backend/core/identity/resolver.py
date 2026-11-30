@@ -57,6 +57,14 @@ class Identity:
                              id=(user or {}).get("id", "admin"),
                              name=(user or {}).get("name", "admin"), groups=tuple((user or {}).get("groups", [])),
                              scopes=frozenset({"admin"})), user
+        if user and "products" in user:
+            permissions = {"knowledge:read"}
+            for roles in user["products"].values():
+                permissions.update(roles)
+            if "cold_chain:receive" in permissions:
+                permissions.add("ai:vision")
+            return Principal(tenant_id=user["tenant_id"], kind="user", id=user["id"], name=user["name"],
+                             groups=tuple(user.get("groups", [])), scopes=frozenset(permissions)), user
         if user:
             return Principal(tenant_id=user.get("tenant_id") or DEFAULT_TENANT, kind="user", id=user["id"],
                              name=user.get("name", ""),

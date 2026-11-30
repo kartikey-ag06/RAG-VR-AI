@@ -112,6 +112,22 @@
     <div class="muted">Tools: <code>list_documents</code>, <code>search_documents</code>, <code>get_page</code>, <code>ask_documents</code>.
       Set the <code>MCP_TOKEN</code> environment variable on the server to allow access from other computers.</div>
     <pre id="mcp"></pre></div>
+<section class="card"><h2>Organization access</h2>
+<label>Organization ID <input id="org-id"></label>
+<button id="org-load">Load members and available roles</button>
+<pre id="org-directory"></pre>
+<label>Member name <input id="org-name"></label>
+<label>Member ID for updates <input id="org-member"></label>
+<label>Product IDs (comma separated) <input id="org-products"></label>
+<label>Product permissions (comma separated) <input id="org-roles" placeholder="cold_chain:receive"></label>
+<label><input type="checkbox" id="org-manager"> Organization administrator</label>
+<button id="org-create">Create member</button><button id="org-update">Update access</button>
+<button id="org-remove">Remove member</button>
+<h3>Document access</h3><p><a href="/product-library">Open the member document library</a></p>
+<label>Document ID <input id="org-doc"></label>
+<label>Owner product <input id="org-owner"></label>
+<label>Share with products (comma separated) <input id="org-shared"></label>
+<button id="org-share">Save document access</button><pre id="org-result" role="status"></pre></section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -282,6 +298,31 @@ document.addEventListener('click', async (e) => {
   load();
 });
 load();
+const orgBase = () => '/api/organizations/' + encodeURIComponent($('org-id').value.trim());
+const items = id => $(id).value.split(',').map(s => s.trim()).filter(Boolean);
+async function orgAction(path, method, body) {
+  const [ok, result] = await api(orgBase() + path, {method, body: body && JSON.stringify(body)});
+  $('org-result').textContent = JSON.stringify(result, null, 2);
+  return ok ? result : null;
+}
+$('org-load').onclick = async () => {
+  const members = await orgAction('/members', 'GET');
+  if (!members) return;
+  const roles = await orgAction('/product-roles', 'GET');
+  const documents = await orgAction('/documents', 'GET');
+  $('org-directory').textContent = JSON.stringify({members, roles, documents}, null, 2);
+};
+const memberPath = () => '/members/' + encodeURIComponent($('org-member').value.trim());
+function memberBody() {
+  const roles = items('org-roles');
+  return {name: $('org-name').value.trim(), org_admin: $('org-manager').checked,
+    products: Object.fromEntries(items('org-products').map(p => [p, roles.filter(s => s.startsWith(p + ':'))]))};
+}
+$('org-create').onclick = () => orgAction('/members','POST',memberBody());
+$('org-update').onclick = () => orgAction(memberPath(),'PUT',memberBody());
+$('org-remove').onclick = () => confirm('Remove this member and revoke their access?') && orgAction(memberPath(),'DELETE');
+$('org-share').onclick = () => orgAction('/documents/' + encodeURIComponent($('org-doc').value.trim()) + '/sharing','PUT',
+  {owner: $('org-owner').value.trim(), shared: items('org-shared')});
 </script>
 </body>
 </html>

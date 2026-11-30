@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1120" viewBox="0 0 1600 1120" role="img" aria-labelledby="title desc">
+<title id="title">RAG-VR-AI project architecture</title>
+<desc id="desc">A simple architecture diagram showing glasses and browser clients connecting to one FastAPI backend, which performs vision, hybrid retrieval and AI answering over uploaded documents, with local or cloud storage and modular packs.</desc>
+<defs>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#44615a"/></marker>
+  <marker id="arrowBlue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#3572a5"/></marker>
+  <style>
+    text{font-family:Inter,"Segoe UI",Arial,sans-serif;fill:#172b28}.title{font-size:36px;font-weight:750}.sub{font-size:17px;fill:#536662}.h{font-size:20px;font-weight:700}.b{font-size:16px}.s{font-size:14px;fill:#536662}.tiny{font-size:13px;fill:#536662}.card{fill:#fff;stroke:#c7d5d0;stroke-width:2}.green{fill:#e9f5ef;stroke:#87b9a1;stroke-width:2}.blue{fill:#edf5fb;stroke:#8bb4d2;stroke-width:2}.gold{fill:#fff6df;stroke:#d6b86b;stroke-width:2}.purple{fill:#f4effa;stroke:#b49aca;stroke-width:2}.line{fill:none;stroke:#44615a;stroke-width:2.5;marker-end:url(#arrow)}.lineBlue{fill:none;stroke:#3572a5;stroke-width:2.5;marker-end:url(#arrowBlue)}.dash{stroke-dasharray:7 6}
+  </style>
+</defs>
+<rect width="1600" height="1120" fill="#f5f8f6"/>
+<text x="64" y="67" class="title">RAG-VR-AI — project architecture</text>
+<text x="66" y="98" class="sub">One shared RAG backend serves the glasses apps, VR experience, web tools and AI connectors.</text>
+
+<!-- Clients -->
+<text x="64" y="148" class="h">1  |  People and client apps</text>
+<rect x="64" y="170" width="350" height="150" rx="18" class="gold"/>
+<text x="88" y="204" class="h">Ray-Ban Meta glasses</text>
+<text x="88" y="234" class="b">Glasses → Android phone companion</text>
+<text x="88" y="260" class="s">Meta Device Access Toolkit (DAK)</text>
+<text x="88" y="284" class="s">Camera photo + spoken question; answer spoken on phone</text>
+
+<rect x="438" y="170" width="350" height="150" rx="18" class="blue"/>
+<text x="462" y="204" class="h">WebXR glasses app</text>
+<text x="462" y="234" class="b">VR headset / Meta glasses emulator</text>
+<text x="462" y="260" class="s">Voice, camera scan, document pages and VR panels</text>
+<text x="462" y="284" class="s">Browser app in <tspan font-weight="700">glasses_app/</tspan></text>
+
+<rect x="812" y="170" width="350" height="150" rx="18" class="blue"/>
+<text x="836" y="204" class="h">Ray-Ban Display HUD</text>
+<text x="836" y="234" class="b">Small display + voice controls</text>
+<text x="836" y="260" class="s">HUD web app; optional WebMCP tools</text>
+<text x="836" y="284" class="s">Served by backend at <tspan font-weight="700">/hud</tspan></text>
+
+<rect x="1186" y="170" width="350" height="150" rx="18" class="purple"/>
+<text x="1210" y="204" class="h">AI connector clients</text>
+<text x="1210" y="234" class="b">Meta AI Connectors / Claude / ChatGPT</text>
+<text x="1210" y="260" class="s">MCP tools for documents, search and answers</text>
+<text x="1210" y="284" class="s">Server endpoint: <tspan font-weight="700">/mcp</tspan></text>
+
+<!-- Arrows clients to API -->
+<path d="M239 320 V365 H800 V410" class="line"/>
+<path d="M613 320 V410" class="line"/>
+<path d="M987 320 V365 H800 V410" class="line"/>
+<path d="M1361 320 V365 H800 V410" class="line"/>
+<rect x="540" y="350" width="520" height="42" rx="20" fill="#f5f8f6"/>
+<text x="800" y="378" text-anchor="middle" class="b" font-weight="700">HTTPS + JSON · shared API · authentication / permissions</text>
+
+<!-- Backend -->
+<rect x="64" y="410" width="1472" height="395" rx="24" fill="#eaf2ed" stroke="#6d9c85" stroke-width="3"/>
+<text x="94" y="451" class="h">2  |  FastAPI backend  ·  <tspan font-weight="400">backend/app.py</tspan></text>
+<text x="94" y="479" class="s">Stable client API: <tspan font-weight="700">/api/v1</tspan>  ·  tenant-aware access, auth, limits and citations</text>
+
+<rect x="94" y="506" width="335" height="180" rx="16" class="card"/>
+<text x="118" y="540" class="h">A. Receive the request</text>
+<text x="118" y="570" class="b">/ask · /search · /scan</text>
+<text x="118" y="599" class="s">Question, optional photo, language</text>
+<text x="118" y="625" class="s">Check identity, permissions and limits</text>
+<text x="118" y="655" class="tiny">Returns answer, confidence and source citations</text>
+
+<rect x="465" y="506" width="335" height="180" rx="16" class="gold"/>
+<text x="489" y="540" class="h">B. Understand a photo</text>
+<text x="489" y="570" class="b">Optional vision step</text>
+<text x="489" y="599" class="s">Groq vision describes the captured scene</text>
+<text x="489" y="625" class="s">Photo + spoken question become search context</text>
+<text x="489" y="655" class="tiny">Photo is processed for the request, not stored</text>
+
+<rect x="836" y="506" width="335" height="180" rx="16" class="blue"/>
+<text x="860" y="540" class="h">C. Find relevant knowledge</text>
+<text x="860" y="570" class="b">Hybrid document search</text>
+<text x="860" y="599" class="s">Meaning: BGE embeddings via FastEmbed</text>
+<text x="860" y="625" class="s">Exact terms: TF-IDF; rankings merged with RRF</text>
+<text x="860" y="655" class="tiny">Selects matching passages and page references</text>
+
+<rect x="1207" y="506" width="299" height="180" rx="16" class="purple"/>
+<text x="1231" y="540" class="h">D. Answer</text>
+<text x="1231" y="570" class="b">AI provider gateway</text>
+<text x="1231" y="599" class="s">Groq / Grok; optional Bedrock,</text>
+<text x="1231" y="625" class="s">Azure AI Foundry or compatible provider</text>
+<text x="1231" y="655" class="tiny">Grounds response in retrieved passages</text>
+
+<path d="M429 596 H457" class="line"/><path d="M800 596 H828" class="line"/><path d="M1171 596 H1199" class="line"/>
+<rect x="94" y="716" width="1412" height="60" rx="14" fill="#fff" stroke="#c7d5d0" stroke-width="1.5"/>
+<text x="118" y="753" class="b"><tspan font-weight="700">Response to client:</tspan> concise answer + citations/page images → app displays it; phone companion can read it aloud.</text>
+
+<!-- Ingestion/storage -->
+<text x="64" y="855" class="h">3  |  Documents, storage and extensions</text>
+<rect x="64" y="878" width="330" height="170" rx="18" class="gold"/>
+<text x="88" y="913" class="h">Document ingestion</text>
+<text x="88" y="943" class="b">PDF · DOCX · TXT uploads</text>
+<text x="88" y="971" class="s">Extract text and page images</text>
+<text x="88" y="997" class="s">Split into chunks; build/rebuild the index</text>
+<text x="88" y="1025" class="tiny">Upload page: <tspan font-weight="700">/upload</tspan></text>
+
+<rect x="438" y="878" width="350" height="170" rx="18" class="card"/>
+<text x="462" y="913" class="h">Knowledge and app data</text>
+<text x="462" y="943" class="b">Local files by default</text>
+<text x="462" y="971" class="s">Documents, page images, index and cache</text>
+<text x="462" y="997" class="s">Optional Postgres + pgvector (Neon)</text>
+<text x="462" y="1025" class="tiny">Blob storage: local, S3 or Azure</text>
+
+<rect x="832" y="878" width="330" height="170" rx="18" class="green"/>
+<text x="856" y="913" class="h">Modular capability packs</text>
+<text x="856" y="943" class="b">Industry workflows and tools</text>
+<text x="856" y="971" class="s">Healthcare · industrial operations · warehouse</text>
+<text x="856" y="997" class="s">Cold chain · QSR · safety simulator</text>
+<text x="856" y="1025" class="tiny">Loaded as backend plugins / packs</text>
+
+<rect x="1206" y="878" width="330" height="170" rx="18" class="blue"/>
+<text x="1230" y="913" class="h">AI + speech services</text>
+<text x="1230" y="943" class="b">Text answer and optional streaming</text>
+<text x="1230" y="971" class="s">Groq Whisper for speech-to-text where used</text>
+<text x="1230" y="997" class="s">Phone text-to-speech reads companion answer</text>
+<text x="1230" y="1025" class="tiny">Provider keys remain on the server</text>
+
+<!-- Data flow connectors -->
+<path d="M229 878 V838 H1003 V694" class="lineBlue"/>
+<path d="M613 878 V820 H1003 V694" class="lineBlue"/>
+<path d="M1000 878 V835 H1120 V694" class="line dash"/>
+<text x="800" y="1091" text-anchor="middle" class="tiny">RAG-VR-AI · Architecture based on the current repository structure · Local deployment or hosted HTTPS backend</text>
+</svg>

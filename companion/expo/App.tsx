@@ -104,6 +104,84 @@ export default function App() {
     } catch (error) { setStatus(`Request failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
     finally { setBusy(false); }
   }
+  const [orderId, setOrderId] = useState('');
+  const [palletId, setPalletId] = useState('');
+  const [lot, setLot] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [temperature, setTemperature] = useState('');
+  const [indicator, setIndicator] = useState<'clear' | 'tripped' | 'unreadable'>('unreadable');
+
+  const [labelPhoto, setLabelPhoto] = useState<{jpeg: string; scope: string; observations: any} | null>(null);
+  const inspectionScope = JSON.stringify([normalizedUrl(), token, orderId, palletId]);
+  async function readLabel() {
+    if (busy || !normalizedUrl().startsWith('https://') || !token.trim() || !orderId.trim() || !palletId.trim()) {
+      setStatus('Enter the HTTPS server, receiving credential, order and pallet first.');
+      return;
+    }
+    setBusy(true);
+    setLabelPhoto(null); setLot(''); setExpiry(''); setIndicator('unreadable');
+    try {
+      const jpeg = (await Wearables.capturePhoto()).split(',').pop() || '';
+      const orderUrl = normalizedUrl() + '/api/v1/packs/cold_chain/orders/' + encodeURIComponent(orderId.trim()) + '/pallets/' + encodeURIComponent(palletId.trim().toUpperCase()) + '/extract';
+      const response = await fetch(orderUrl, {
+        method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token.trim(), 'X-VR-Token': token.trim()},
+        body: JSON.stringify({id: Date.now().toString(16).padStart(8,'0') + '-0000-4000-8000-' + Math.random().toString(16).slice(2).padEnd(12,'0').slice(0,12), jpeg})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Label reading unavailable.');
+      const observations = result.observations || {};
+      setLabelPhoto({jpeg, scope: inspectionScope, observations});
+      setLot(observations.lot_number || ''); setExpiry(observations.expiry_date || '');
+      setIndicator(observations.temp_strip_state === 'RED_BREACHED' ? 'tripped' : observations.temp_strip_state ? 'clear' : 'unreadable');
+      setStatus('OCR confidence ' + Math.round((observations.ocr_confidence || 0) * 100) + '%. Strip: ' + (observations.temp_strip_state || 'unreadable') + '. Confirm readings before submitting.');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Read failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function inspectPallet() {
+    if (busy || isPcPreview) return;
+    const url = normalizedUrl();
+    const pallet = palletId.trim().toUpperCase();
+    if (!url.startsWith('https://') || !token.trim() || !orderId.trim() || !pallet) {
+      setStatus('Enter an HTTPS backend, receiving key, order ID and pallet ID.');
+      return;
+    }
+    const reading = temperature.trim() ? Number(temperature.trim()) : null;
+    if (reading !== null && !Number.isFinite(reading)) {
+      setStatus('Enter a numeric temperature or leave it empty for QA review.');
+      return;
+    }
+    setBusy(true);
+    const endpoint = url + '/api/v1/packs/cold_chain/orders/' + encodeURIComponent(orderId.trim());
+    const headers = {'X-VR-Token': token.trim(), Authorization: 'Bearer ' + token.trim(), 'Content-Type': 'application/json'};
+    try {
+      const current = await fetch(endpoint, {headers});
+      if (!current.ok) throw new Error('Cannot open order (HTTP ' + current.status + ').');
+      const order = await current.json();
+      if (order.pallets[pallet]?.status !== 'pending') throw new Error('Select a pending pallet on this order.');
+      setStatus('Capturing label evidence…');
+      const image = labelPhoto?.scope === inspectionScope ? labelPhoto.jpeg : await Wearables.capturePhoto();
+      const jpeg = image.replace(/^data:image\/jpeg;base64,/i, '');
+      const extracted = labelPhoto?.scope === inspectionScope ? labelPhoto.observations : null;
+      const observations = extracted ? {
+        ...extracted, lot_number: lot.trim() || null, expiry_date: expiry.trim() || null,
+        manual_temp_c: reading, temp_strip_state: indicator === 'clear' ? (extracted.temp_strip_state || 'UNREADABLE') : indicator === 'tripped' ? 'RED_BREACHED' : 'UNREADABLE',
+        source: 'CAMERA_OCR'
+      } : null;
+      const response = await fetch(endpoint + '/pallets/' + encodeURIComponent(pallet) + '/inspect', {
+        method: 'PUT', headers, body: JSON.stringify({revision: order.revision, jpeg, observations,
+          evidence_source: 'GLASSES_COMPANION', indicator: observations ? undefined : indicator})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Inspection failed (HTTP ' + response.status + ').');
+      const record = result.pallets[pallet];
+      const message = pallet + ': ' + record.status + '. ' + record.inspection.hold_reasons.join('. ');
+      setStatus(message);
+      Speech.speak(message);
+      setLabelPhoto(null); setLot(''); setExpiry(''); setTemperature(''); setIndicator('unreadable'); setPalletId('');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Inspection failed.'); }
+    finally { setBusy(false); }
+  }
   async function disconnect() {
     try { await Wearables.disconnect(); setConnected(false); }
     catch (error) { setStatus(error instanceof Error ? error.message : 'Could not disconnect.'); }
@@ -148,7 +226,20 @@ export default function App() {
             {citations.map((source, i) => <Text key={`${source}-${i}`} style={s.citation}>↳ {source}</Text>)}
           </View>
         </View>
-        <View style={s.statusBox}><Text style={s.statusLabel}>STATUS</Text><Text style={s.status}>{status}</Text></View>
+        <View style={s.card}>
+          <Heading index="04" title="Cold-chain receiving" />
+          <Text style={s.help}>Use your receiving key in the backend settings. Confirm the label readings before attaching a glasses photo.</Text>
+          <TextInput style={s.input} placeholder="Order ID" value={orderId} onChangeText={setOrderId} />
+          <TextInput style={s.input} placeholder="Pallet ID" value={palletId} onChangeText={setPalletId} />
+          <Button label="Read label and strip color" kind="light" disabled={busy || !connected || isPcPreview} onPress={readLabel} />
+          <TextInput style={s.input} placeholder="Lot on label" value={lot} onChangeText={setLot} />
+          <TextInput style={s.input} placeholder="Expiry (YYYY-MM-DD)" value={expiry} onChangeText={setExpiry} />
+          <TextInput style={s.input} placeholder="Measured temperature (°C)" value={temperature} onChangeText={setTemperature} />
+          <Text style={s.help}>Observed indicator: {indicator}</Text>
+          <View style={s.row}>{(['clear','tripped','unreadable'] as const).map(value =>
+            <Button key={value} label={value} kind={indicator === value ? 'green' : 'outline'} onPress={() => setIndicator(value)} />)}</View>
+          <Button label="Capture evidence and submit" kind="dark" disabled={busy || !connected || isPcPreview} onPress={inspectPallet} />
+        </View>        <View style={s.statusBox}><Text style={s.statusLabel}>STATUS</Text><Text style={s.status}>{status}</Text></View>
         <Text style={s.footer}>Photos are captured on request and sent to your configured backend. Model credentials stay on the server.</Text>
       </ScrollView>
     </KeyboardAvoidingView>

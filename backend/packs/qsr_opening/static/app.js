@@ -28,7 +28,7 @@ async function api(path, method = "GET", body) {
   try {
     response = await fetch(prefix + path, {
       method, cache: "no-store",
-      headers: { Authorization: "Bearer " + key, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: "Bearer " + key, "X-VR-Token": key, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {

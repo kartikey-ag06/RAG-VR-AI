@@ -60,6 +60,17 @@ class Auth:
         """Document permission: same TENANT as the current request (Phase 4) AND the group rule above."""
         if not entry or doc_tenant(entry) != current_tenant():
             return False
+        uid = entry.get("uid")
+        grant = self.kv.kv_get("document_access", uid) if uid else None
+        if user is not None and "products" in user and not grant:
+            return False
+        if grant:
+            from core.data.tenancy import active_module
+            product = active_module.get()
+            allowed = {grant["owner"], *grant["shared"]}
+            if (not user or user.get("tenant_id") != current_tenant() or
+                    product not in allowed or product not in user.get("products", {})):
+                return False
         return self.can_see(entry.get("groups", []), user)
 
     def is_local(self, req):
@@ -98,11 +109,13 @@ class Auth:
             return True
         return bool(self.user_of(req) or self.is_admin(req))
 
-    def create_user(self, name, groups, role="user"):
+    def create_user(self, name, groups, role="user", *, tenant_id=None, products=None):
         token = secrets.token_urlsafe(18)
         uid = secrets.token_hex(6)
         rec = {"id": uid, "name": name[:60], "groups": [str(g).strip()[:40] for g in groups if str(g).strip()][:20],
                "role": "admin" if role == "admin" else "user", "token_sha": _h(token), "created": time.time()}
+        if tenant_id:
+            rec.update(tenant_id=tenant_id, products=products or {}, role=role)
         self.kv.kv_put("user", uid, rec)
         self._cache = (0, [])
         return rec, token

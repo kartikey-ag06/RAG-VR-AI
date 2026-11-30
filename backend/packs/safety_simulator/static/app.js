@@ -23,7 +23,7 @@ async function fetchAPI(path, method = "GET", body) {
   try {
     response = await fetch(apiRoot + path, {
       method, cache: "no-store",
-      headers: { Authorization: "Bearer " + key,
+      headers: { Authorization: "Bearer " + key, "X-VR-Token": key,
         ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });

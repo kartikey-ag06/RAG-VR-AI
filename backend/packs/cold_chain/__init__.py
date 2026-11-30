@@ -86,7 +86,8 @@ def register(ctx):
 
     def access(request, *scopes):
         principal = ctx.principal(request)
-        if principal.kind != "service" or not request.headers.get("authorization", "").startswith("Bearer vrk_"):
+        if not ((principal.kind == "service" and request.headers.get("authorization", "").startswith("Bearer vrk_"))
+                or (principal.kind == "user" and not principal.has("admin"))):
             raise PolicyDenied("Sign in with a Cold-Chain access key", 401)
         allowed = next((scope for scope in scopes if principal.has(scope)), None)
         if allowed is None:
