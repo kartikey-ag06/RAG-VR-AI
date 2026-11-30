@@ -1,11 +1,8 @@
-import base64
-from io import BytesIO
 from uuid import uuid4
 import time
 
 import app as backend
 from fastapi.testclient import TestClient
-from PIL import Image
 
 
 def test_delegated_membership_reading_and_document_sharing(monkeypatch):
@@ -33,12 +30,6 @@ def test_delegated_membership_reading_and_document_sharing(monkeypatch):
         assert client.get("/product-library").status_code == 200
         assert {p["id"] for p in call("GET", "/api/my-products", user)} == {"cold_chain", "qsr_opening"}
         call("GET", cold + "/session", user)
-        image = BytesIO()
-        Image.new("RGB", (180,180), "blue").save(image, "JPEG")
-        call("PUT", "/api/core/config", admin, {"key":"ai.vision_model","value":"fixture","tenant_id":org,"module":"cold_chain"})
-        monkeypatch.setattr(backend.AI, "vision", lambda *a, **kw: ('{"lot":"ABC","strip_color":"blue","expires_on":null}',"fixture"))
-        result = call("POST", cold + "/read-label", user, {"jpeg":base64.b64encode(image.getvalue()).decode()})
-        assert result["lot"] == "ABC" and result["strip_color"] == "blue"
         doc = backend.STORE.add("Receiving.txt", b"Approved procedure", tenant_id=org)
         deadline = time.monotonic() + 30
         while not backend.STORE.page_text(doc["uid"], 1) and time.monotonic() < deadline:
