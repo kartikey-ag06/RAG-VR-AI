@@ -43,6 +43,7 @@ class RagVrWearablesModule : Module() {
   private var session: DeviceSession? = null
   private var camera: Camera? = null
   private var cameraReady = false
+  private var receivingOnly = false
   private var isRegistered = false
   private var speechJob: Job? = null
   private var registrationJob: Job? = null
@@ -79,36 +80,50 @@ class RagVrWearablesModule : Module() {
         promise.reject("RAGVR_REGISTER_FAILED", error.message ?: "Could not start Meta registration.", error)
       }
     }
-    AsyncFunction("connect") { promise: Promise ->
-      if (session != null) { promise.resolve(true); return@AsyncFunction }
+    AsyncFunction("connect") { forReceiving: Boolean, promise: Promise ->
+      if (session != null) {
+        if (forReceiving == receivingOnly) promise.resolve(true)
+        else promise.reject("RAGVR_RECEIVING_MODE", "Disconnect before switching the glasses mode.", null)
+        return@AsyncFunction
+      }
       if (!isRegistered) { promise.reject("RAGVR_NOT_REGISTERED", "Register this app with Meta AI first.", null); return@AsyncFunction }
       val activity = appContext.activityProvider?.currentActivity as? ComponentActivity
       if (activity == null) { promise.reject("RAGVR_NO_ACTIVITY", "The Android activity is unavailable.", null); return@AsyncFunction }
       pendingConnect?.reject("RAGVR_REPLACED", "A newer connection request replaced this one.", null)
       pendingConnect = promise
+      receivingOnly = forReceiving
       requestBluetooth(activity)
     }
     AsyncFunction("capturePhoto") { promise: Promise ->
-      val activeCamera = camera
-      if (!cameraReady || activeCamera == null) {
-        promise.reject("RAGVR_CAMERA_NOT_READY", "Connect the glasses and wait for the camera to become ready.", null)
+      capture(promise) { it }
+    }
+    AsyncFunction("getReceivingPublicKey") { ReceivingFrameSigner.publicKey() }
+    AsyncFunction("captureReceivingFrame") { orderId: String, sessionId: String, palletId: String, promise: Promise ->
+      if (!receivingOnly) {
+        promise.reject("RAGVR_RECEIVING_MODE", "Connect the Meta glasses for receiving first.", null)
         return@AsyncFunction
       }
-      scope.launch {
-        try {
-          activeCamera.stream.capturePhoto()
-            .onSuccess { photo ->
-              try { promise.resolve(photo.toJpegDataUrl()) }
-              catch (error: Exception) { promise.reject("RAGVR_PHOTO_ENCODE", error.message ?: "Could not encode photo.", error) }
-            }
-            .onFailure { error, _ -> promise.reject("RAGVR_CAPTURE_FAILED", error.description, RuntimeException(error.description)) }
-        } catch (error: Exception) {
-          promise.reject("RAGVR_CAPTURE_FAILED", error.message ?: "Photo capture failed.", error)
-        }
-      }
+      capture(promise) { jpeg -> ReceivingFrameSigner.sign(orderId, sessionId, palletId, jpeg.substringAfter(',')) }
     }
     AsyncFunction("disconnect") { promise: Promise -> stopSession(); promise.resolve(true) }
     OnDestroy { stopSession(); registrationJob?.cancel(); scope.cancel() }
+  }
+
+  private fun capture(promise: Promise, result: (String) -> Any) {
+    val activeCamera = camera
+    if (!cameraReady || activeCamera == null) {
+      promise.reject("RAGVR_CAMERA_NOT_READY", "Connect the glasses and wait for the camera to become ready.", null)
+      return
+    }
+    scope.launch {
+      try {
+        activeCamera.stream.capturePhoto()
+          .onSuccess { photo -> promise.resolve(result(photo.toJpegDataUrl())) }
+          .onFailure { error, _ -> promise.reject("RAGVR_CAPTURE_FAILED", error.description, RuntimeException(error.description)) }
+      } catch (error: Exception) {
+        promise.reject("RAGVR_CAPTURE_FAILED", error.message ?: "Photo capture failed.", error)
+      }
+    }
   }
 
   private fun requestBluetooth(activity: ComponentActivity) {
@@ -133,7 +148,8 @@ class RagVrWearablesModule : Module() {
           when (state) {
             DeviceSessionState.STARTED -> {
               pendingConnect?.resolve(true); pendingConnect = null
-              startSpeech(newSession); checkCameraPermission(newSession)
+              if (!receivingOnly) startSpeech(newSession)
+              checkCameraPermission(newSession)
             }
             DeviceSessionState.STOPPED -> {
               cameraReady = false; camera = null; speechJob?.cancel(); session = null
@@ -176,7 +192,8 @@ class RagVrWearablesModule : Module() {
         scope.launch {
           newCamera.stream.state.collect { state ->
             cameraReady = state == StreamState.STREAMING
-            if (cameraReady) emitStatus("Glasses connected. Camera and speech are ready.")
+            if (cameraReady) emitStatus(if (receivingOnly) "Glasses connected. Receiving camera is ready."
+              else "Glasses connected. Camera and speech are ready.")
           }
         }
         newCamera.stream.start().onFailure { error, _ ->

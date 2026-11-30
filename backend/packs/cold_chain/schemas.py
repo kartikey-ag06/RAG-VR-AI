@@ -118,8 +118,22 @@ class CaptureFrame(Payload):
     jpeg: str = Field(min_length=1, max_length=700_000)
 
 
+class HeadsetFrame(CaptureFrame):
+    session_id: UUID
+    source: Literal["GLASSES_COMPANION"]
+    signature: str = Field(min_length=1, max_length=128)
+
+
+class HeadsetInspection(Payload):
+    frame: HeadsetFrame
+    revision: int = Field(ge=0)
+    strip_state: Literal["WHITE", "GREEN", "INTACT", "RED_BREACHED", "UNREADABLE"]
+    temperature_c: FiniteFloat | None = Field(default=None, ge=-100, le=80, strict=True)
+
+
 class SessionStart(Payload):
     warehouse_zone: Literal["CHILLED_2_TO_8C", "SUBZERO_MINUS_20C"]
+    capture_mode: Literal["WEB", "HEADSET"] = "WEB"
 
 
 class LoggerReading(Payload):
