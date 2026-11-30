@@ -1,4 +1,5 @@
-"""Smoke tests for /healthcare and /warehouse pack console UIs."""
+"""Smoke tests for pack consoles and deployment routing."""
+import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -47,3 +48,17 @@ def test_warehouse_supervisor_ui_served_and_clean():
 def test_static_html_files_exist():
     assert (ROOT / "backend" / "packs" / "healthcare_sop" / "static" / "dashboard.html").is_file()
     assert (ROOT / "backend" / "packs" / "warehouse_qc" / "static" / "dashboard.html").is_file()
+
+
+def test_sector_routes_match_in_both_vercel_project_roots():
+    paths = {
+        "/qsr-opening", "/qsr-opening/:path*",
+        "/cold-chain", "/cold-chain/app.js",
+        "/safety-simulator", "/safety-simulator/:path*",
+    }
+    for project in (ROOT, ROOT / "glasses_app"):
+        config = json.loads((project / "vercel.json").read_text(encoding="utf-8"))
+        rewrites = {entry["source"]: entry["destination"] for entry in config["rewrites"]}
+        assert {path: rewrites.get(path) for path in paths} == {
+            path: "https://vr-rag-backend.onrender.com" + path for path in paths
+        }, project
