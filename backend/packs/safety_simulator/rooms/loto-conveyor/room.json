@@ -1,0 +1,254 @@
+{
+  "id": "loto-conveyor",
+  "version": "1.0.0",
+  "title": "Conveyor C-12: lockout / tagout before clearing a jam",
+  "description": "Isolate a jammed belt conveyor, lock and tag it, prove zero energy, clear the jam and sign off. Demo room.",
+  "clients": [
+    "*"
+  ],
+  "scene": {
+    "environment": {
+      "size": [
+        10,
+        3.2,
+        8
+      ],
+      "floor": "#3b4148",
+      "walls": "#e6e8eb",
+      "light": 1.0
+    },
+    "spawn": {
+      "position": [
+        0,
+        1.6,
+        2.5
+      ],
+      "look_at": [
+        0,
+        1.1,
+        -2
+      ]
+    },
+    "objects": [
+      {
+        "id": "conveyor_frame",
+        "label": "Conveyor C-12",
+        "shape": "box",
+        "position": [
+          0,
+          0.45,
+          -2.2
+        ],
+        "size": [
+          3.6,
+          0.9,
+          0.9
+        ],
+        "color": "#6b7884",
+        "interactive": false
+      },
+      {
+        "id": "belt",
+        "label": "Belt",
+        "shape": "box",
+        "position": [
+          0,
+          0.92,
+          -2.2
+        ],
+        "size": [
+          3.6,
+          0.04,
+          0.7
+        ],
+        "color": "#2b2f33",
+        "interactive": false
+      },
+      {
+        "id": "guard",
+        "label": "Conveyor guard",
+        "shape": "box",
+        "position": [
+          -0.9,
+          1.15,
+          -1.72
+        ],
+        "size": [
+          1.2,
+          0.45,
+          0.04
+        ],
+        "color": "#f2c94c"
+      },
+      {
+        "id": "control_panel",
+        "label": "Control panel",
+        "shape": "box",
+        "position": [
+          2.3,
+          0.6,
+          -1.6
+        ],
+        "size": [
+          0.5,
+          1.2,
+          0.3
+        ],
+        "color": "#8d99a6",
+        "interactive": false
+      },
+      {
+        "id": "estop",
+        "label": "Emergency stop",
+        "shape": "cylinder",
+        "position": [
+          2.3,
+          1.24,
+          -1.6
+        ],
+        "size": [
+          0.12,
+          0.07,
+          0.12
+        ],
+        "color": "#d32f2f"
+      },
+      {
+        "id": "start_button",
+        "label": "Start button",
+        "shape": "cylinder",
+        "position": [
+          2.15,
+          1.24,
+          -1.45
+        ],
+        "size": [
+          0.07,
+          0.04,
+          0.07
+        ],
+        "color": "#2e7d32"
+      },
+      {
+        "id": "isolator",
+        "label": "Main isolator switch",
+        "shape": "box",
+        "position": [
+          4.2,
+          1.3,
+          -3.9
+        ],
+        "size": [
+          0.32,
+          0.42,
+          0.16
+        ],
+        "color": "#f4c20d"
+      },
+      {
+        "id": "lockout_station",
+        "label": "Lockout station (locks and tags)",
+        "shape": "box",
+        "position": [
+          -4.2,
+          1.2,
+          -3.9
+        ],
+        "size": [
+          0.6,
+          0.5,
+          0.15
+        ],
+        "color": "#ff6d00"
+      },
+      {
+        "id": "work_order",
+        "label": "Work order WO-1042",
+        "shape": "panel",
+        "position": [
+          -2.7,
+          1.45,
+          -1.0
+        ],
+        "size": [
+          0.6,
+          0.8,
+          0.02
+        ],
+        "rotation_y": 30,
+        "color": "#ffffff",
+        "text": "WORK ORDER WO-1042\nBelt jam at conveyor C-12.\nIsolate, lock and tag the conveyor before opening the guard.\nSign here when done."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "read_order",
+      "label": "Read the work order",
+      "target": "work_order",
+      "instruction": "Start by reading the work order: it says what is wrong and what you are allowed to do.",
+      "hint": "It is the white sheet on the stand to your left.",
+      "on_wrong": "Read the work order first - you need to know the job before touching the equipment."
+    },
+    {
+      "id": "emergency_stop",
+      "label": "Stop the conveyor",
+      "target": "estop",
+      "instruction": "Stop the moving conveyor.",
+      "hint": "The red mushroom button on the control panel.",
+      "on_wrong": "The conveyor is still running. Stop it with the emergency stop before anything else."
+    },
+    {
+      "id": "isolate",
+      "label": "Switch the main isolator OFF",
+      "target": "isolator",
+      "instruction": "Cut the energy at its source.",
+      "hint": "The yellow switch on the far right wall.",
+      "on_wrong": "An emergency stop is not an isolation. Switch the main isolator OFF."
+    },
+    {
+      "id": "take_lock",
+      "label": "Take your lock and tag",
+      "target": "lockout_station",
+      "instruction": "Collect your personal lock and danger tag.",
+      "hint": "The orange lockout station on the far left wall.",
+      "on_wrong": "You need your own lock and tag before you can secure the isolator."
+    },
+    {
+      "id": "fit_lock",
+      "label": "Lock and tag the isolator",
+      "target": "isolator",
+      "instruction": "Fit your lock and tag on the isolator in the OFF position.",
+      "on_wrong": "The isolator must carry your lock and tag so nobody can switch it back on."
+    },
+    {
+      "id": "verify",
+      "label": "Try to start the conveyor",
+      "target": "start_button",
+      "instruction": "Prove zero energy: try to start the conveyor. Nothing may move.",
+      "hint": "The small green button next to the emergency stop.",
+      "on_wrong": "Never trust the isolation without testing it. Try the start button first."
+    },
+    {
+      "id": "clear_jam",
+      "label": "Open the guard and clear the jam",
+      "target": "guard",
+      "instruction": "Now it is safe: open the guard and clear the jammed item.",
+      "on_wrong": "The guard may only be opened after the isolation is verified."
+    },
+    {
+      "id": "sign_off",
+      "label": "Sign the work order",
+      "target": "work_order",
+      "instruction": "Record the isolation and the work done on the work order.",
+      "on_wrong": "Finish by signing the work order.",
+      "on_right": "Well done - the conveyor was isolated safely."
+    }
+  ],
+  "scoring": {
+    "start": 100,
+    "penalty": 10,
+    "pass_mark": 80,
+    "time_limit_s": 600
+  }
+}
