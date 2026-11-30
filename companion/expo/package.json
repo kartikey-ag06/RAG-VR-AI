@@ -1,0 +1,31 @@
+{
+  "name": "rag-vr-ai-rayban-companion",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo/AppEntry",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "preview:web": "expo start --web --localhost",
+    "android": "expo run:android",
+    "eas:dev": "eas build --platform android --profile development",
+    "eas:preview": "eas build --platform android --profile preview",
+    "eas:production": "eas build --platform android --profile production"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~58.0.17",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.1.0",
+    "expo-build-properties": "~58.0.12",
+    "expo-dev-client": "latest",
+    "expo-modules-core": "latest",
+    "expo-speech": "latest",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-web": "^0.21.4"
+  },
+  "devDependencies": {
+    "@types/react": "latest",
+    "typescript": "~6.0.3"
+  }
+}

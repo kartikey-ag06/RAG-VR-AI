@@ -1,0 +1,11 @@
+plugins { id 'expo-module-gradle-plugin' }
+group = 'expo.modules.ragvrwearables'
+version = '1.0.0'
+android {
+  namespace 'expo.modules.ragvrwearables'
+}
+dependencies {
+  implementation 'com.meta.wearable:mwdat-core:1.1.0'
+  implementation 'com.meta.wearable:mwdat-camera:1.1.0'
+  implementation 'com.meta.wearable:mwdat-speech:1.1.0'
+}

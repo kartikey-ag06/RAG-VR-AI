@@ -1,0 +1,253 @@
+package expo.modules.ragvrwearables
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.meta.wearable.dat.camera.Camera
+import com.meta.wearable.dat.camera.addCamera
+import com.meta.wearable.dat.camera.types.PhotoData
+import com.meta.wearable.dat.camera.types.StreamConfiguration
+import com.meta.wearable.dat.camera.types.StreamState
+import com.meta.wearable.dat.camera.types.VideoQuality
+import com.meta.wearable.dat.core.Wearables
+import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
+import com.meta.wearable.dat.core.session.DeviceSession
+import com.meta.wearable.dat.core.session.DeviceSessionState
+import com.meta.wearable.dat.core.types.Permission
+import com.meta.wearable.dat.core.types.PermissionStatus
+import com.meta.wearable.dat.core.types.RegistrationState
+import com.meta.wearable.dat.speech.addSpeech
+import com.meta.wearable.dat.speech.types.SpeechState
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
+
+class RagVrWearablesModule : Module() {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private var session: DeviceSession? = null
+  private var camera: Camera? = null
+  private var cameraReady = false
+  private var isRegistered = false
+  private var speechJob: Job? = null
+  private var registrationJob: Job? = null
+  private var cameraLauncher: ActivityResultLauncher<Permission>? = null
+  private var bluetoothLauncher: ActivityResultLauncher<String>? = null
+  private var pendingConnect: Promise? = null
+  private val launcherId = AtomicInteger()
+
+  override fun definition() = ModuleDefinition {
+    Name("RagVrWearables")
+    Events("onStatus", "onTranscript")
+    OnCreate {
+      val context = appContext.reactContext?.applicationContext ?: appContext.activityProvider?.currentActivity?.applicationContext
+      if (context != null) {
+        Wearables.initialize(context).onFailure { error, _ -> emitStatus("DAK initialization failed: ${error.description}") }
+        registrationJob?.cancel()
+        registrationJob = scope.launch {
+          Wearables.registrationState.collect { state ->
+            isRegistered = state == RegistrationState.REGISTERED
+            emitStatus("Meta registration: $state")
+          }
+        }
+      } else emitStatus("Waiting for Android application context.")
+    }
+    Function("getRegistrationState") { Wearables.registrationState.value.toString() }
+    AsyncFunction("register") { promise: Promise ->
+      val activity = appContext.activityProvider?.currentActivity as? ComponentActivity
+      if (activity == null) promise.reject("RAGVR_NO_ACTIVITY", "Open the app before registering with Meta AI.", null)
+      else try {
+        emitStatus("Opening Meta AI registration…")
+        Wearables.startRegistration(activity)
+        promise.resolve(true)
+      } catch (error: Exception) {
+        promise.reject("RAGVR_REGISTER_FAILED", error.message ?: "Could not start Meta registration.", error)
+      }
+    }
+    AsyncFunction("connect") { promise: Promise ->
+      if (session != null) { promise.resolve(true); return@AsyncFunction }
+      if (!isRegistered) { promise.reject("RAGVR_NOT_REGISTERED", "Register this app with Meta AI first.", null); return@AsyncFunction }
+      val activity = appContext.activityProvider?.currentActivity as? ComponentActivity
+      if (activity == null) { promise.reject("RAGVR_NO_ACTIVITY", "The Android activity is unavailable.", null); return@AsyncFunction }
+      pendingConnect?.reject("RAGVR_REPLACED", "A newer connection request replaced this one.", null)
+      pendingConnect = promise
+      requestBluetooth(activity)
+    }
+    AsyncFunction("capturePhoto") { promise: Promise ->
+      val activeCamera = camera
+      if (!cameraReady || activeCamera == null) {
+        promise.reject("RAGVR_CAMERA_NOT_READY", "Connect the glasses and wait for the camera to become ready.", null)
+        return@AsyncFunction
+      }
+      scope.launch {
+        try {
+          activeCamera.stream.capturePhoto()
+            .onSuccess { photo ->
+              try { promise.resolve(photo.toJpegDataUrl()) }
+              catch (error: Exception) { promise.reject("RAGVR_PHOTO_ENCODE", error.message ?: "Could not encode photo.", error) }
+            }
+            .onFailure { error, _ -> promise.reject("RAGVR_CAPTURE_FAILED", error.description, RuntimeException(error.description)) }
+        } catch (error: Exception) {
+          promise.reject("RAGVR_CAPTURE_FAILED", error.message ?: "Photo capture failed.", error)
+        }
+      }
+    }
+    AsyncFunction("disconnect") { promise: Promise -> stopSession(); promise.resolve(true) }
+    OnDestroy { stopSession(); registrationJob?.cancel(); scope.cancel() }
+  }
+
+  private fun requestBluetooth(activity: ComponentActivity) {
+    if (ContextCompat.checkSelfPermission(activity, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+      openSession(); return
+    }
+    val launcher = bluetoothLauncher ?: activity.activityResultRegistry.register(
+      "ragvr-bluetooth-${launcherId.incrementAndGet()}", ActivityResultContracts.RequestPermission()
+    ) { granted ->
+      if (granted) openSession() else failConnect("Bluetooth permission is needed to connect to the glasses.")
+    }.also { bluetoothLauncher = it }
+    launcher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+  }
+
+  private fun openSession() {
+    emitStatus("Connecting to Ray-Ban Meta glasses…")
+    Wearables.createSession(AutoDeviceSelector()).onSuccess { newSession ->
+      session = newSession
+      scope.launch {
+        newSession.state.collect { state ->
+          emitStatus("Glasses session: $state")
+          when (state) {
+            DeviceSessionState.STARTED -> {
+              pendingConnect?.resolve(true); pendingConnect = null
+              startSpeech(newSession); checkCameraPermission(newSession)
+            }
+            DeviceSessionState.STOPPED -> {
+              cameraReady = false; camera = null; speechJob?.cancel(); session = null
+            }
+            else -> Unit
+          }
+        }
+      }
+      scope.launch { newSession.errors.collect { error -> emitStatus("Glasses session error: ${error.description}") } }
+      newSession.start()
+    }.onFailure { error, _ -> failConnect("Could not open glasses session: ${error.description}") }
+  }
+
+  private fun checkCameraPermission(activeSession: DeviceSession) {
+    scope.launch {
+      Wearables.checkPermissionStatus(Permission.CAMERA).onSuccess { permission ->
+        if (permission == PermissionStatus.Granted) startCamera(activeSession) else requestCameraPermission()
+      }.onFailure { error, _ -> emitStatus("Could not check camera access: ${error.description}") }
+    }
+  }
+
+  private fun requestCameraPermission() {
+    val activity = appContext.activityProvider?.currentActivity as? ComponentActivity
+    if (activity == null) { emitStatus("Return to the app to grant glasses camera permission."); return }
+    val launcher = cameraLauncher ?: activity.activityResultRegistry.register(
+      "ragvr-camera-${launcherId.incrementAndGet()}", Wearables.RequestPermissionContract()
+    ) { result ->
+      result.onSuccess { permission ->
+        if (permission == PermissionStatus.Granted) session?.let(::startCamera)
+        else emitStatus("Camera permission was not granted in the Meta AI app.")
+      }.onFailure { error, _ -> emitStatus("Camera permission failed: ${error.description}") }
+    }.also { cameraLauncher = it }
+    launcher.launch(Permission.CAMERA)
+  }
+  private fun startCamera(activeSession: DeviceSession) {
+    if (camera != null) return
+    activeSession.addCamera(StreamConfiguration(videoQuality = VideoQuality.LOW, frameRate = 7, compressVideo = true))
+      .onSuccess { newCamera ->
+        camera = newCamera
+        scope.launch {
+          newCamera.stream.state.collect { state ->
+            cameraReady = state == StreamState.STREAMING
+            if (cameraReady) emitStatus("Glasses connected. Camera and speech are ready.")
+          }
+        }
+        newCamera.stream.start().onFailure { error, _ ->
+          camera = null; cameraReady = false
+          emitStatus("Could not start glasses camera: ${error.description}")
+        }
+      }.onFailure { error, _ -> emitStatus("Could not attach glasses camera: ${error.description}") }
+  }
+
+  private fun startSpeech(activeSession: DeviceSession) {
+    speechJob?.cancel()
+    activeSession.addSpeech().onSuccess { speech ->
+      speechJob = scope.launch {
+        launch {
+          speech.state.collect { state ->
+            if (state == SpeechState.STARTED) emitStatus("Glasses speech is listening.")
+            if (state == SpeechState.STOPPED) emitStatus("Glasses speech stopped.")
+          }
+        }
+        launch {
+          speech.transcriptions.collect { result ->
+            if (result?.isFinal == true && result.text.isNotBlank()) sendEvent("onTranscript", mapOf("text" to result.text.trim()))
+          }
+        }
+      }
+      speech.start().onFailure { error, _ -> emitStatus("Could not start glasses speech: ${error.description}") }
+    }.onFailure { error, _ -> emitStatus("Could not attach glasses speech: ${error.description}") }
+  }
+
+  private fun failConnect(message: String) {
+    pendingConnect?.reject("RAGVR_CONNECT_FAILED", message, null)
+    pendingConnect = null; session = null; emitStatus(message)
+  }
+
+  private fun stopSession() {
+    pendingConnect?.reject("RAGVR_DISCONNECTED", "Glasses connection was cancelled.", null)
+    pendingConnect = null; speechJob?.cancel(); speechJob = null
+    cameraReady = false; camera?.stop(); camera = null
+    session?.stop(); session = null
+    emitStatus("Glasses disconnected.")
+  }
+
+  private fun emitStatus(message: String) = sendEvent("onStatus", mapOf("message" to message))
+
+  private fun PhotoData.toJpegDataUrl(): String {
+    val source = when (this) {
+      is PhotoData.Bitmap -> bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        ?: throw IllegalStateException("Captured bitmap could not be copied.")
+      is PhotoData.HEIC -> {
+        val buffer: ByteBuffer = data.duplicate().apply { rewind() }
+        val bytes = ByteArray(buffer.remaining()).also(buffer::get)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+          ?: throw IllegalStateException("Captured HEIC photo could not be decoded.")
+      }
+    }
+    try {
+      val maxBytes = 600 * 1024
+      var scale = minOf(1f, 1400f / maxOf(source.width, source.height))
+      while (scale >= 0.25f) {
+        val scaled = if (scale < 0.999f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true) else source
+        try {
+          for (quality in listOf(82, 72, 62, 52)) {
+            val output = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+            val jpeg = output.toByteArray()
+            if (jpeg.size <= maxBytes) return "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)
+          }
+        } finally { if (scaled !== source) scaled.recycle() }
+        scale *= 0.75f
+      }
+      throw IllegalStateException("Could not compress the captured photo small enough to send.")
+    } finally { source.recycle() }
+  }
+}
