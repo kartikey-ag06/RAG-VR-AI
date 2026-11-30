@@ -26,15 +26,26 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .pill{display:inline-flex;border:1px solid currentColor;padding:.18rem .6rem;border-radius:999px;font-weight:650;font-size:.88rem}
 .accepted,.released{color:var(--ok)}.hold{color:var(--hold)}.rejected,#message[data-error=true]{color:var(--bad)}.pending{color:var(--muted)}
 #message{margin-bottom:1rem}#message:empty{display:none}
+#hud{position:sticky;top:0;z-index:1;background:var(--bg);padding:.7rem .85rem;margin:.75rem 0;border:2px solid currentColor;border-radius:8px;font-size:clamp(1.25rem,5vw,2rem);font-weight:800}
+#hud[data-tone=GREEN]{color:var(--ok)}#hud[data-tone=RED]{color:var(--bad)}#hud[data-tone=AMBER]{color:var(--hold)}
+.hold-to-talk{width:100%;min-height:64px;touch-action:none;user-select:none}
+.audit-controls{margin-bottom:1rem}
+.verdict-PASS{color:var(--ok)}.verdict-QUARANTINE{color:var(--bad)}.verdict-RETRY_WIPE_OR_VOICE{color:var(--hold)}
+a{color:var(--accent)}
 video,img.evidence{width:min(100%,480px);max-height:360px;object-fit:contain;background:#0b121b;border-radius:8px;display:block}
 .wrap{overflow-wrap:anywhere}ul{padding-left:1.3rem}
 </style>
+<script src="/cold-chain/offline.js" defer></script>
+<script src="/cold-chain/companion.js" defer></script>
 <script src="/cold-chain/app.js" defer></script>
 </head>
 <body>
 <main>
   <header>
-    <div><h1>Cold-Chain Receiving</h1><p id="identity" class="muted">RAG-VR-AI</p></div>
+    <div><h1 id="page-title">Cold-Chain Receiving</h1><p id="identity" class="muted">RAG-VR-AI</p></div>
+    <nav class="actions" aria-label="Cold-Chain workspaces">
+      <a href="/cold-chain/capture">Phone capture</a><a href="/cold-chain/admin">QA &amp; setup</a>
+    </nav>
     <button id="sign-out" type="button" hidden>Sign out</button>
   </header>
   <p id="message" role="status" aria-live="polite"></p>
@@ -44,6 +55,12 @@ video,img.evidence{width:min(100%,480px);max-height:360px;object-fit:contain;bac
     <button class="primary">Continue</button>
   </form>
   <nav id="views" class="actions" aria-label="Cold-Chain views" hidden></nav>
+  <div id="receiving-controls" class="actions" hidden>
+    <p id="sync-state" role="status" class="muted"></p>
+    <button id="sync-now" type="button">Sync now</button>
+    <button id="audio-toggle" type="button" aria-pressed="false">Audio feedback</button>
+  </div>
+  <p id="hud" role="status" hidden></p>
   <div id="work"></div>
 </main>
 </body>

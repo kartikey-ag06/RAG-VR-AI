@@ -602,14 +602,18 @@ def qsr_opening_script():
 
 
 @app.get("/cold-chain")
+@app.get("/cold-chain/capture")
+@app.get("/cold-chain/admin")
 def cold_chain_page():
     return FileResponse(BACKEND_DIR / "packs" / "cold_chain" / "static" / "dashboard.html", headers=NO_CACHE)
 
 
-@app.get("/cold-chain/app.js")
-def cold_chain_script():
-    return FileResponse(BACKEND_DIR / "packs" / "cold_chain" / "static" / "app.js",
-                        media_type="text/javascript", headers=NO_CACHE)
+@app.get("/cold-chain/{asset}")
+def cold_chain_script(asset: str):
+    if asset not in {"app.js", "offline.js", "sw.js", "companion.js"}:
+        return JSONResponse({"error": "not found"}, 404)
+    return FileResponse(BACKEND_DIR / "packs" / "cold_chain" / "static" / asset,
+                        media_type="text/javascript", headers={**NO_CACHE, "Service-Worker-Allowed": "/cold-chain"})
 
 
 @app.get("/safety-simulator")
@@ -662,6 +666,7 @@ def admin_user_delete(uid: str, req: Request):
 
 
 VISION = LOADER.exports.get("vision")       # photo pipeline, shared with /api/v1/scan
+KERNEL.vision_reader = VISION.get("read_image") if VISION else None
 
 
 from core.agents import AgentRunner, ApprovalStore, ToolRegistry

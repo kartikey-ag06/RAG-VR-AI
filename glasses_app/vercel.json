@@ -30,8 +30,28 @@
       "destination": "https://vr-rag-backend.onrender.com/cold-chain"
     },
     {
+      "source": "/cold-chain/capture",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain/capture"
+    },
+    {
+      "source": "/cold-chain/admin",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain/admin"
+    },
+    {
+      "source": "/cold-chain/companion.js",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain/companion.js"
+    },
+    {
       "source": "/cold-chain/app.js",
       "destination": "https://vr-rag-backend.onrender.com/cold-chain/app.js"
+    },
+    {
+      "source": "/cold-chain/offline.js",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain/offline.js"
+    },
+    {
+      "source": "/cold-chain/sw.js",
+      "destination": "https://vr-rag-backend.onrender.com/cold-chain/sw.js"
     },
     {
       "source": "/safety-simulator",

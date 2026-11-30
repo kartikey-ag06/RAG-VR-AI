@@ -24,12 +24,20 @@ The pilot supports one store per organisation. The operator records observations
 ## Cold-Chain Receiving pilot
 
 1. In Admin Centre, select or create a pilot organisation and enable Cold-Chain Receiving. Issue separate Receiver, QA reviewer and SKU rule publisher keys.
-2. Open /cold-chain as the publisher. Publish the approved temperature range, minimum remaining shelf life and SOP reference for each incoming SKU.
-3. Open /cold-chain as the receiver. Import one purchase order with a UTF-8 CSV containing pallet_id and sku, with expected_lot optional. Use pallet IDs that contain letters, numbers, dots, underscores, colons or hyphens.
-4. Open the purchase order and inspect each pallet over HTTPS. Capture a photo and record the lot, expiry, temperature and indicator status. Unverified values or failed checks cause a hold. The server uses the receipt's UTC date for the shelf-life comparison. Imported orders retain their SKU rules.
-5. Open /cold-chain as QA. Review holds, record a release or rejection with a reason, and download receiving.json and its JPEG evidence in a ZIP.
+2. Open `/cold-chain/admin` with a publisher key. Upload the approved SOP PDF, refresh the indexed PDF list, and preview its page. For labelled drafts, put one field per line and begin each SKU block with `SKU:`. Use labels `Product name:`, `Min C:`, `Max C:`, `Shelf days:`, `Passing strip:`, `Assigned bay:`, `Quarantine zone:`, `Clause:`, and optionally `GTIN:`. Check each field and citation against the PDF before publishing. For other layouts, use the page preview with the manual form.
+3. Open `/cold-chain/capture` with a receiver key. Preview and import a UTF-8 CSV or a JSON array with `pallet_id`, `sku`, and optional `expected_lot`. Start the receiving session while connected to cache its approved rules. Use the phone camera, a connected glasses companion, or a photo imported from the companion.
+4. Verify each label and its strip before saving. Unclear observations keep the pallet pending for retry. A quarantine shows the destination and cited SOP clause. Enable audio feedback on the receiver only if audible cues suit the dock. The capture date in UTC determines remaining shelf life.
+5. Open `/cold-chain/admin` with a QA reviewer key. Open a purchase order to filter its receiving log by verdict, view evidence, and record a disposition for a held pallet. Export the log as CSV or download `receiving.json` and JPEG evidence in a ZIP.
 
-Pilot users can see receiving records within their organisation. The capture flow uses manual observations and needs a connection to save. Use persistent database and blob storage for deployments whose disk is ephemeral.
+The device queues captures from a prepared SOP-backed session and syncs them through the Core after reconnecting. Cloud transcription needs a connection. Use persistent database and blob storage for deployments whose disk is ephemeral.
+
+For an SOP-backed rule, enter its product GTIN when it differs from the SKU. Taking a label photo checks image size, blur, central glare and brightness, then compares it with the previous accepted capture for the same pallet and receiver. Dark frames suggest using the camera torch.
+
+The capture screen reads GS1-128 and QR labels with supported GS1 fields first. If required barcode fields are missing, a receiver key with vision scope can request transcription from the configured vision provider. Issue a new receiver key in Admin Centre if the existing key lacks vision scope. Barcode fields can populate the form. Review OCR suggestions against the label and enter only values you can verify. Confirm the strip separately when it is absent from the read. Extraction previews the Phase 1 verifier result, and saving records the final decision and photo.
+
+### Glasses companion adapter
+
+A companion host can open `/cold-chain/capture` in a WebView and provide `window.ColdChainCompanion.postMessage(json)` or an iOS `coldChainCompanion` message handler. A user request sends `{"type":"cold-chain:capture","id":"<request-id>"}`. Capture one frame through the host camera integration and call `window.coldChainReceiveFrame(id, jpegDataUrl)` in that page within 12 seconds. The page ignores unmatched or expired requests. When the host provides `window.ColdChainCompanion.getStream()` returning a browser `MediaStream` with video tracks, the operator can instead open a live preview. Both inputs use the same JPEG and verifier pipeline as phone captures. The browser can also import a JPEG, PNG or WebP exported by the companion.
 
 ## VR Safety Simulator pilot
 

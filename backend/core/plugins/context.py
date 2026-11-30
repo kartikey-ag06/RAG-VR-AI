@@ -47,6 +47,7 @@ class Kernel:
     report_kinds: Dict[str, dict] = field(default_factory=dict)  # kind -> {module, label, instructions}
     blobs: Any = None
     keys: Any = None
+    vision_reader: Optional[Callable] = None
     aliases: Dict[str, tuple] = field(default_factory=dict)      # old prefix -> (module_id, new full prefix)
 
 
@@ -76,6 +77,16 @@ class _Llm:
     def stream(self, request, *, prompt: str, variables: dict, max_tokens: int = 700):
         self.ctx.require(request, "ai:ask")
         return self.ctx.kernel.ai.stream(self._messages(prompt, variables), max(1, min(4000, max_tokens)))
+
+    def read_image(self, request, *, image: str, prompt: str, max_tokens: int = 300) -> str:
+        self.ctx.require(request, "ai:vision")
+        if not self.ctx.kernel.vision_reader or not self.ctx.kernel.modules.enabled("vision"):
+            raise RuntimeError("Image transcription is unavailable")
+        return self.ctx.kernel.vision_reader(image, prompt, max_tokens)
+
+    def transcribe(self, request, *, audio: bytes, mime: str, ext: str):
+        self.ctx.require(request, "ai:speech")
+        return self.ctx.kernel.ai.transcribe(audio, mime, ext, lang="en", timeout=15)
 
 
 class _Prompts:

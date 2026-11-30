@@ -160,5 +160,12 @@ def register(app, provider, get_key, list_models, root, auth=None, spend=None, a
             return JSONResponse({"error": getattr(e, "reason", str(e))}, 429 if getattr(e, "status", 0) == 429 else 502)
         return {"text": out, "model": model}
 
-    # used by /api/v1 (api_v1.py) so every glasses client shares the same photo pipeline
-    return {"describe": describe, "check": check, "status": vision_status}
+    def read_image(image, prompt, max_tokens):
+        bad = check(image)
+        if bad:
+            raise ValueError(bad)
+        content, _ = call(image, "", prompt, max_tokens)
+        return content
+
+    # Internal clients share server-selected models and metering.
+    return {"describe": describe, "check": check, "status": vision_status, "read_image": read_image}

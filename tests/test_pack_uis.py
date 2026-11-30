@@ -53,7 +53,8 @@ def test_static_html_files_exist():
 def test_sector_routes_match_in_both_vercel_project_roots():
     paths = {
         "/qsr-opening", "/qsr-opening/:path*",
-        "/cold-chain", "/cold-chain/app.js",
+        "/cold-chain", "/cold-chain/capture", "/cold-chain/admin",
+        "/cold-chain/app.js", "/cold-chain/offline.js", "/cold-chain/sw.js", "/cold-chain/companion.js",
         "/safety-simulator", "/safety-simulator/:path*",
     }
     for project in (ROOT, ROOT / "glasses_app"):
@@ -62,3 +63,18 @@ def test_sector_routes_match_in_both_vercel_project_roots():
         assert {path: rewrites.get(path) for path in paths} == {
             path: "https://vr-rag-backend.onrender.com" + path for path in paths
         }, project
+
+
+def test_cold_chain_phone_and_qa_share_the_companion_capable_shell():
+    for path in ("/cold-chain/capture", "/cold-chain/admin"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert "/cold-chain/companion.js" in response.text
+        assert "?token=" not in response.text
+    script = client.get("/cold-chain/app.js").text
+    assert 'Authorization: "Bearer " + key' in script
+    assert "?token=" not in script
+    assert "coldChainReceiveFrame" in client.get("/cold-chain/companion.js").text
+    worker = client.get("/cold-chain/sw.js")
+    assert worker.headers["Service-Worker-Allowed"] == "/cold-chain"
+    assert "/cold-chain/capture" in worker.text

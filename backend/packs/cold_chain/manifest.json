@@ -6,6 +6,14 @@
   "core": ">=1.2,<2.0",
   "default_on": false,
   "description": "Purchase-order receiving, pallet evidence and QA quarantine disposition",
+  "requires_scopes": ["knowledge:read", "knowledge:write", "ai:vision", "ai:speech"],
+  "config": {
+    "frame_blur_floor": {
+      "type": "number",
+      "default": 60,
+      "description": "Minimum Laplacian variance for Cold-Chain label frames"
+    }
+  },
   "provides_scopes": [
     "cold_chain:receive",
     "cold_chain:review",

@@ -80,6 +80,8 @@
       <label>Cold-Chain role <select id="cold-chain-role"><option value="receive">Receiver</option><option value="review">QA reviewer</option><option value="publish">SKU rule publisher</option></select></label>
       <button>Create access key</button>
       <a href="/cold-chain" style="color:var(--accent)">Open Cold-Chain workspace</a>
+      <a href="/cold-chain/capture" style="color:var(--accent)">Phone capture</a>
+      <a href="/cold-chain/admin" style="color:var(--accent)">QA audit portal</a>
     </form>
     <p id="cold-chain-message" class="muted" role="status"></p>
     <div id="cold-chain-secret" class="tokenbox"></div>
@@ -217,7 +219,10 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
   try {
     const role = $(panel + '-role').value;
     const scopes = [pack + ':' + role];
-    if (pack === 'safety_simulator' && role === 'train') scopes.push('knowledge:read', 'knowledge:write');
+    if ((pack === 'safety_simulator' && role === 'train') || (pack === 'cold_chain' && role === 'publish')) {
+      scopes.push('knowledge:read', 'knowledge:write');
+    }
+    if (pack === 'cold_chain' && role === 'receive') scopes.push('ai:vision', 'ai:speech');
     const [ok, result] = await api('/api/core/keys', { method: 'POST', body: JSON.stringify({
       tenant_id: organisation, name: $(panel + '-key-name').value.trim(), scopes,
     }) });
