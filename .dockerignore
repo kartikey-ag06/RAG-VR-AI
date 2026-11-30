@@ -1,0 +1,65 @@
+# Build context for the Dockerfile at the repo root.
+# The image only needs: backend/, docs/, glasses_app/ (source, to build dist). Everything else stays out,
+# which keeps the context small and - more importantly - keeps secrets out of image layers.
+
+# --- secrets: never inside an image
+.env
+.env.*
+!.env.example
+**/grok_api_key.txt
+**/grok_model.txt
+**/database_url.txt
+**/turn.json
+**/vision_model.txt
+**/*.pem
+**/*.key
+
+# --- VCS / CI / editor / agent tooling
+.git
+.github
+.gitattributes
+.editorconfig
+**/.vscode
+**/.idea
+**/.cursor
+**/.claude
+**/.agents
+**/opencode.json
+**/AGENTS.md
+**/CLAUDE.md
+
+# --- local state and build output (rebuilt inside the image)
+**/node_modules
+glasses_app/dist
+backend/.venv
+backend/cache
+backend/data
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+.neon
+_*.zip
+_*.tgz
+_before_*
+
+# --- not used at runtime
+tests
+architecture
+companion
+sdk
+web
+rag_pipeline
+deploy
+*.md
+!glasses_app/README.md
+*.bat
+*.ps1
+render.yaml
+vercel.json
+glasses_app/vercel.json
+neon.ts
+package.json
+package-lock.json
+pyrefly.toml
+Dockerfile
+docker-compose*.yml
