@@ -1,0 +1,56 @@
+# VR_RAG on the Azure test VM. Lives in /opt/app next to .env (see deploy/README.md).
+# The VM never builds: it only pulls the image GitHub Actions pushed to GHCR (.github/workflows/deploy.yaml).
+# Nginx runs on the host and proxies https://<domain> -> 127.0.0.1:8080 -> this container's port 8765.
+name: vr-rag
+
+services:
+  app:
+    # IMAGE_TAG = the commit SHA, written into .env by the deploy job. `latest` is only a fallback for a manual start.
+    image: ghcr.io/kartikey-ag06/rag-vr-ai:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # Loopback only. Docker publishes ports with its own iptables rules that bypass ufw AND would be reachable from
+    # the internet if the NSG allowed it - binding to 127.0.0.1 means only the host's nginx can reach the app.
+    ports:
+      - "127.0.0.1:8080:8765"
+    # Secrets and site settings: /opt/app/.env (chmod 600, never committed). DATABASE_URL lives there.
+    env_file: .env
+    environment:
+      # one proxy (host nginx) appends the caller's IP to X-Forwarded-For; backend/limits.py reads it from there
+      PROXY_HOPS: "1"
+      # the named volume below (also set in the image; repeated so the mount and the setting stay together)
+      VR_RAG_DATA_DIR: /data
+      # compose passes .env as real variables; the app must not look for another .env inside the image
+      VR_RAG_NO_ENVFILE: "1"
+    volumes:
+      # The app writes to disk: uploaded files, page images, embeddings cache, local blobs, and (without
+      # DATABASE_URL) all app data - backend/indexer.py, core/data/local_kv.py, core/data/blobs/local.py.
+      # With Neon the DB is the source of truth and this is a cache, but keeping it avoids re-rendering every
+      # page image after each deploy.
+      - app-data:/data
+    healthcheck:
+      # same check as the Dockerfile HEALTHCHECK. Measured without a database: /healthz answers ~12 s after start
+      # and the seed documents finish indexing in the background (~35 s). With Neon the store syncs with the
+      # database BEFORE uvicorn listens (first start: copies the seed documents into it), hence 120 s.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    # uvicorn needs ~2 s to finish open requests after SIGTERM (tini forwards it); 30 s covers a slow AI call
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          # measured ~250 MB idle with keyword search; the embedding model (onnxruntime) and PDF rendering
+          # (pymupdf) during uploads add several hundred MB. Fits a 4 GB test VM (e.g. Azure B2s) with headroom.
+          memory: 1536M
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  app-data:
