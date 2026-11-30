@@ -96,6 +96,9 @@ class ModuleRegistry:
                 for m in sorted(self.modules.values(), key=lambda x: x.id)]
 
 
+from core.data.tenancy import active_module
+
+
 class ModuleGate:
     """ASGI middleware: 404 for any URL of a module that is OFF for the current tenant.
     Must run INSIDE TenantContext (add it to the app BEFORE TenantContext, so TenantContext ends up outside)."""
@@ -106,7 +109,9 @@ class ModuleGate:
     async def __call__(self, scope, receive, send):
         if scope["type"] in ("http", "websocket"):
             m = self.registry.module_for_path(scope.get("path", ""))
-            if m is not None and not self.registry.enabled(m.id):
+            memberships = scope.get("product_memberships")
+            if m is not None and (not self.registry.enabled(m.id) or
+                                  (m.kind == "pack" and memberships is not None and m.id not in memberships)):
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 4404})
                     return
@@ -116,6 +121,13 @@ class ModuleGate:
                             "headers": [(b"content-type", b"application/json"),
                                         (b"content-length", str(len(body)).encode())]})
                 await send({"type": "http.response.body", "body": body})
+                return
+            if m is not None:
+                token = active_module.set(m.id)
+                try:
+                    await self.app(scope, receive, send)
+                finally:
+                    active_module.reset(token)
                 return
         await self.app(scope, receive, send)
 

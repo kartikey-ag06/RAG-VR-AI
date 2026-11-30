@@ -34,21 +34,24 @@ def test_glasses_client_against_real_backend(tmp_path):
     rag = tmp_path / "rag.mjs"
     rag.write_text(src.replace("import.meta.env", "globalThis.__ENV"), "utf-8")
     port = free_port()
+    log_path = tmp_path / "server.log"
+    log_file = log_path.open("wb")
     server = subprocess.Popen([sys.executable, str(E2E / "fake_groq_server.py"), str(ROOT), str(port), str(tmp_path)],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                              stdout=log_file, stderr=subprocess.STDOUT)
     try:
         base = f"http://127.0.0.1:{port}"
+        local_http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         for _ in range(240):                                     # wait until the 10 seed PDFs are indexed
             try:
-                if json.load(urllib.request.urlopen(base + "/api/index/version", timeout=2)).get("docs", 0) >= 10:
+                if json.load(local_http.open(base + "/api/index/version", timeout=2)).get("docs", 0) >= 10:
                     break
             except Exception:
                 pass
             if server.poll() is not None:
-                pytest.fail("server stopped:\n" + server.stdout.read().decode(errors="replace")[-3000:])
+                pytest.fail("server stopped:\n" + log_path.read_text(encoding="utf-8", errors="replace")[-3000:])
             time.sleep(0.5)
         else:
-            pytest.fail("server did not index the seed documents in time")
+            pytest.fail("server did not index the seed documents in time: " + log_path.read_text(encoding="utf-8", errors="replace")[-3000:])
         env = dict(os.environ, E2E_API=base, E2E_OUT=str(tmp_path), E2E_RAG=rag.as_uri())
         r = subprocess.run([NODE, str(E2E / "glasses_client_test.mjs")], env=env, capture_output=True, text=True, timeout=120)
         print(r.stdout)
@@ -60,3 +63,5 @@ def test_glasses_client_against_real_backend(tmp_path):
             server.wait(10)
         except subprocess.TimeoutExpired:
             server.kill()
+            server.wait(10)
+        log_file.close()

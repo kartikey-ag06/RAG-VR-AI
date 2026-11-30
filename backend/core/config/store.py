@@ -98,7 +98,12 @@ class ConfigStore:
         """Every stored value (all scopes), or only those that apply to one tenant."""
         out = sorted(self._values().values(), key=lambda r: r["id"])
         if tenant_id:
-            out = [r for r in out if r["scope"] == "global" or r["scope"].startswith(f"tenant:{tenant_id}")]
+            tenant_scope = scope_id(tenant_id)
+            out = [
+                record for record in out
+                if record["scope"] in ("global", tenant_scope)
+                or record["scope"].startswith(f"{tenant_scope}:module:")
+            ]
         return out
 
     # ------------------------------------------------------------ write

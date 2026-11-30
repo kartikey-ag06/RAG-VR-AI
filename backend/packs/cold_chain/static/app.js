@@ -39,7 +39,7 @@ async function api(path, method = "GET", body) {
   try {
     reply = await fetch(endpoint + path, {
       method, cache: "no-store", signal: AbortSignal.timeout(25000), headers: {
-        Authorization: "Bearer " + key,
+        Authorization: "Bearer " + key, "X-VR-Token": key,
         ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       }, body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });

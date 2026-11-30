@@ -55,3 +55,12 @@ The optional `X-VR-Token` is held in app memory only. The model API key remains 
 ## Review the UI on a PC
 
 Run `npm run preview:web` and open the localhost URL printed by Expo. The web build is a UI-only simulation: registration and connection buttons are simulated, the sample-answer button shows demo text, and glasses camera, speech, and backend requests are disabled. Use the Android EAS development build for real DAK access.
+
+## Cold-Chain headset receiving
+
+1. Install an Android development build with the updated native module. In Cold-Chain Receiving, choose **Show enrollment key**.
+2. In Core configuration, set `packs.cold_chain.headset_public_key` for the receiving organisation to that exact public key. The pilot supports one enrolled Android adapter per organisation.
+3. Import a purchase order with published SOP-backed SKU rules. In the companion, enter the backend URL, receiver credential and PO ID. Choose **Connect for receiving** and **Start or resume receiving**.
+4. Read the active pallet with the glasses, confirm its observed strip, and submit. For a retry, capture a new frame on the same pallet. The app shows and speaks the cue supplied by Core.
+
+The Android adapter signs the frame inside the Meta photo-capture callback using its Android Keystore key. Core checks the signature, session and pallet, and the frame-gate result. Receiving mode keeps the generic question listener off. This phase uses touchscreen confirmation and a server connection. It establishes enrolled adapter provenance. Hardware attestation, hardware push-to-talk, and offline relay execution are separate integrations.

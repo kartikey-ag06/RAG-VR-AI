@@ -16,6 +16,7 @@ from PIL import Image
 
 from core.sdk import PolicyDenied, normalize_evidence_jpeg
 from core.sdk.context import BudgetExceeded
+from use_cases.cold_chain_receiving.headset_ingest import HEADSET_MODE, enrolled_key, receiving_mode, verify_headset_frame
 
 from .ble_temp_adapter import with_logger_reading
 from .entity_state import get_session_summary, start_session
@@ -24,8 +25,8 @@ from .hud_formatter import format_hud
 from .offline_sync import MAX_ATTEMPTS_PER_PALLET, QueuedInspection, attach_reading, capture_time, fingerprint
 from .pallet_extractor import extract_label
 from .rule_verifier import legacy_hold_reasons, verify
-from .schemas import (CaptureFrame, Disposition, Inspection, LoggerCapture, OrderImport, ReceivingSOPRule,
-                      Rule, SessionStart, Verdict)
+from .schemas import (CaptureFrame, Disposition, HeadsetFrame, HeadsetInspection, Inspection,
+                      LoggerCapture, OrderImport, ReceivingSOPRule, Rule, SessionStart, Verdict)
 from .sop_ingest import MAX_SOP_BYTES, approved_source, draft_rules, ingest_pdf, parse_pallets
 from .voice_fallback import AUDIO_FORMATS, MAX_AUDIO_BYTES, parse_transcript
 
@@ -86,7 +87,8 @@ def register(ctx):
 
     def access(request, *scopes):
         principal = ctx.principal(request)
-        if principal.kind != "service" or not request.headers.get("authorization", "").startswith("Bearer vrk_"):
+        if not ((principal.kind == "service" and request.headers.get("authorization", "").startswith("Bearer vrk_"))
+                or (principal.kind == "user" and not principal.has("admin"))):
             raise PolicyDenied("Sign in with a Cold-Chain access key", 401)
         allowed = next((scope for scope in scopes if principal.has(scope)), None)
         if allowed is None:
@@ -244,10 +246,19 @@ def register(ctx):
         if session is not None:
             if session["warehouse_zone"] != body.warehouse_zone:
                 raise PolicyDenied("This purchase order already has a receiving session in a different zone.", 409)
+            if receiving_mode(order) != body.capture_mode:
+                raise PolicyDenied("This purchase order already has a different capture mode.", 409)
             return order_view(order)
-        if not any(pallet["status"] == "pending" for pallet in order["pallets"].values()):
+        pending = [pallet for pallet in order["pallets"].values() if pallet["status"] == "pending"]
+        if not pending:
             raise PolicyDenied("This purchase order has no pending pallets.", 409)
-        return save_order(request, order, receiving_session=start_session(body.warehouse_zone, actor(principal), timestamp()))
+        session = start_session(body.warehouse_zone, actor(principal), timestamp())
+        if body.capture_mode == HEADSET_MODE:
+            enrolled_key(ctx, request)
+            if any(not order["rules"][pallet["sku"]].get("sop_uid") for pallet in pending):
+                raise PolicyDenied("Headset receiving requires approved SOP rules for all pending pallets.", 409)
+            session["capture_mode"] = HEADSET_MODE
+        return save_order(request, order, receiving_session=session)
 
     @ctx.router.put("/orders/{order_id}/pallets/{pallet_id}/logger")
     def attach_logger(request: Request, order_id: UUID, pallet_id: str, body: LoggerCapture):
@@ -305,21 +316,43 @@ def register(ctx):
         principal = access(request, RECEIVE)
         order = order_of(request, order_id)
         pallet = pallet_of(order, pallet_id)
+        if receiving_mode(order) == HEADSET_MODE:
+            raise PolicyDenied("Use the enrolled Meta adapter for this receiving session.", 403)
+        frame_key = f"{order_id}|{pallet['id']}|{principal.id}"
+        digest = hashlib.sha256(body.jpeg.encode("utf-8")).hexdigest()
+        return analyze_frame(request, principal, order, pallet, body, frame_key, digest)
+
+    def headset_capture_key(order, pallet, frame, principal):
+        if receiving_mode(order) != HEADSET_MODE or order["receiving_session"]["id"] != str(frame.session_id):
+            raise PolicyDenied("Open the order's headset receiving session.", 409)
+        return f"headset|{order['id']}|{frame.session_id}|{pallet['id']}|{principal.id}"
+
+    @ctx.router.post("/orders/{order_id}/pallets/{pallet_id}/headset/extract")
+    def extract_headset(request: Request, order_id: UUID, pallet_id: str, body: HeadsetFrame):
+        principal = access(request, RECEIVE)
+        order = order_of(request, order_id)
+        pallet = pallet_of(order, pallet_id)
+        frame_key = headset_capture_key(order, pallet, body, principal)
+        require_active(order, pallet, body.session_id)
+        device, digest = verify_headset_frame(ctx, request, order_id, pallet["id"], body)
+        return analyze_frame(request, principal, order, pallet, body, frame_key, digest, device)
+
+    def analyze_frame(request, principal, order, pallet, body, frame_key, digest, device=None):
         rule = order["rules"][pallet["sku"]]
         if pallet["status"] != "pending" or not rule.get("sop_uid"):
             raise PolicyDenied("Extraction requires a pending pallet with an SOP-backed rule", 409)
 
-        frame_key = f"{order_id}|{pallet['id']}|{principal.id}"
         previous = ctx.kv.get(request, "capture", frame_key)
-        fingerprint = hashlib.sha256(body.jpeg.encode("utf-8")).hexdigest()
-        if previous and previous["id"] == str(body.id):
-            if previous.get("fingerprint") != fingerprint:
+        previous_device = previous if previous and previous.get("headset_key_id") == device else None
+        if previous_device and previous_device["id"] == str(body.id):
+            if previous_device.get("fingerprint") != digest:
                 raise PolicyDenied("This capture ID belongs to a different photo", 409)
-            return previous["result"]
+            return previous_device["result"]
         jpeg = normalize_evidence_jpeg(body.jpeg)
         blur_floor = ctx.config.get(request, "frame_blur_floor")
         with Image.open(BytesIO(jpeg)) as image:
-            quality = assess_frame(image, previous_hash=previous["dhash"] if previous else None, blur_floor=blur_floor)
+            quality = assess_frame(image, previous_hash=previous_device["dhash"] if previous_device else None,
+                                   blur_floor=blur_floor)
             result = {"quality": quality.to_dict()}
             if quality.reason:
                 return result
@@ -343,7 +376,9 @@ def register(ctx):
         result["verification"] = verification_view(verify_pallet(
             read.observations, rule, pallet, datetime.now(timezone.utc).date(),
         ))
-        current = {"id": str(body.id), "dhash": quality.dhash, "fingerprint": fingerprint, "result": result}
+        current = {"id": str(body.id), "dhash": quality.dhash, "fingerprint": digest, "result": result}
+        if device:
+            current["headset_key_id"] = device
         if not ctx.kv.compare_put(request, "capture", frame_key, previous, current):
             raise PolicyDenied("A different capture finished first. Take another frame.", 409)
         return result
@@ -356,9 +391,32 @@ def register(ctx):
     def sync(request: Request, order_id: UUID, pallet_id: str, body: QueuedInspection):
         return record_inspection(request, order_id, pallet_id, body, queued=body)
 
-    def record_inspection(request, order_id, pallet_id, body, queued=None):
+    @ctx.router.put("/orders/{order_id}/pallets/{pallet_id}/headset/inspect")
+    def inspect_headset(request: Request, order_id: UUID, pallet_id: str, body: HeadsetInspection):
         principal = access(request, RECEIVE)
         order = order_of(request, order_id)
+        pallet = pallet_of(order, pallet_id)
+        frame = body.frame
+        frame_key = headset_capture_key(order, pallet, frame, principal)
+        device, digest = verify_headset_frame(ctx, request, order_id, pallet["id"], frame)
+        record = ctx.kv.get(request, "capture", frame_key)
+        if (not record or record["id"] != str(frame.id) or record["fingerprint"] != digest
+                or record.get("headset_key_id") != device):
+            raise PolicyDenied("Read a new headset frame before submitting this inspection.", 409)
+        observed = {**record["result"]["observations"], "temp_strip_state": body.strip_state,
+                    "manual_temp_c": body.temperature_c}
+        inspection = Inspection(id=frame.id, session_id=frame.session_id, revision=body.revision,
+                                jpeg=frame.jpeg, evidence_source=frame.source, observations=observed)
+        result = record_inspection(request, order_id, pallet_id, inspection, headset_key_id=device)
+        if "order" in result:
+            return result
+        return {"order": result, "verification": result["pallets"][pallet["id"]]["inspection"]["verification"]}
+
+    def record_inspection(request, order_id, pallet_id, body, queued=None, headset_key_id=None):
+        principal = access(request, RECEIVE)
+        order = order_of(request, order_id)
+        if (receiving_mode(order) == HEADSET_MODE) != bool(headset_key_id):
+            raise PolicyDenied("Use the enrolled Meta adapter for this receiving session.", 403)
         pallet = pallet_of(order, pallet_id)
         receipt = None
         if queued is not None:
@@ -440,6 +498,8 @@ def register(ctx):
             "at": recorded_at.isoformat(timespec="seconds"), "rule_version": rule["version"],
             "evidence": evidence, "hold_reasons": reasons,
         }
+        if headset_key_id:
+            inspection["headset_key_id"] = headset_key_id
         if observations is not None:
             inspection.update(lot=observations.lot_number, expires_on=observations.expiry_date.isoformat(),
                               temperature_c=observations.ble_temp_c if observations.ble_temp_c is not None

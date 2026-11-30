@@ -12,6 +12,11 @@
       "type": "number",
       "default": 60,
       "description": "Minimum Laplacian variance for Cold-Chain label frames"
+    },
+    "headset_public_key": {
+      "type": "string",
+      "default": "",
+      "description": "Enrolled Android Meta receiving adapter P-256 public key (base64 DER)"
     }
   },
   "provides_scopes": [

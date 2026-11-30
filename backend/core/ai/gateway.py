@@ -125,7 +125,10 @@ class AIGateway:
     def _cfg(self, key: str) -> str:
         if self.config is None or key not in getattr(self.config, "schema", {}):
             return ""
-        return str(self.config.get(key) or "").strip()
+        from core.data.tenancy import active_module
+        module = active_module.get()
+        value = self.config.get(key, module=module) if module else self.config.get(key)
+        return str(value or "").strip()
 
     def get_key(self, provider_name: Optional[str] = None) -> Optional[str]:
         pname = (self._cfg("ai.provider") if provider_name is None else provider_name).strip().lower()

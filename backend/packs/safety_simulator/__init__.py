@@ -83,7 +83,8 @@ def compact(text):
 def register(ctx):
     def access(request, *scopes):
         principal = ctx.principal(request)
-        if principal.kind != "service" or not request.headers.get("authorization", "").startswith("Bearer vrk_"):
+        if not ((principal.kind == "service" and request.headers.get("authorization", "").startswith("Bearer vrk_"))
+                or (principal.kind == "user" and not principal.has("admin"))):
             raise PolicyDenied("Sign in with a simulator access key", 401)
         scope = next((item for item in scopes if principal.has(item)), None)
         if scope is None:

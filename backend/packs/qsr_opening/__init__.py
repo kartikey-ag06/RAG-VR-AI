@@ -76,7 +76,8 @@ class Review(Change):
 def register(ctx):
     def require(request, scope):
         principal = ctx.require(request, scope)
-        if principal.kind != "service" or not request.headers.get("authorization", "").startswith("Bearer vrk_"):
+        if not ((principal.kind == "service" and request.headers.get("authorization", "").startswith("Bearer vrk_"))
+                or (principal.kind == "user" and not principal.has("admin"))):
             raise PolicyDenied("Sign in with a QSR access key", 401)
         return principal
 
@@ -105,7 +106,8 @@ def register(ctx):
     @ctx.router.get("/session")
     def session(request: Request):
         principal = ctx.principal(request)
-        if principal.kind != "service" or not request.headers.get("authorization", "").startswith("Bearer vrk_"):
+        if not ((principal.kind == "service" and request.headers.get("authorization", "").startswith("Bearer vrk_"))
+                or (principal.kind == "user" and not principal.has("admin"))):
             raise PolicyDenied("Sign in with a QSR access key", 401)
         scopes = [scope for scope in (OPERATE, REVIEW, PUBLISH) if principal.has(scope)]
         if not scopes:

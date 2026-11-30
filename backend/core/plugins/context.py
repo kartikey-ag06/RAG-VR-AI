@@ -64,6 +64,13 @@ class _Llm:
     def __init__(self, ctx: "ModuleContext"):
         self.ctx = ctx
 
+    def read_image(self, request, image, instructions):
+        self.ctx.require(request, "ai:vision")
+        model = self.ctx.kernel.config.get("ai.vision_model", _tenant_of(request), self.ctx.module_id)
+        if not model:
+            raise PolicyDenied("Configure a vision model for this product", 503)
+        return self.ctx.kernel.ai.vision(image, system=instructions, user="Read the attached label.", model=model)[0]
+
     def _messages(self, prompt: str, variables: dict) -> list:
         vars_ = {k: str(v) for k, v in (variables or {}).items()}
         # only {name} placeholders that were passed are filled; JSON examples like {"a": 1} in a prompt stay as they are
@@ -155,6 +162,9 @@ class _Evidence:
         return f"evidence/{_tenant_of(request)}/{self.ctx.module_id}/{digest}.jpg"
 
     def put(self, request, data: bytes) -> str:
+        config = self.ctx.kernel.config
+        if not config.get("storage.evidence_enabled", _tenant_of(request), self.ctx.module_id):
+            raise PolicyDenied("Evidence storage is disabled for this product", 403)
         digest = hashlib.sha256(data).hexdigest()
         self.ctx.kernel.blobs.put(self._key(request, digest), data, content_type="image/jpeg")
         return digest

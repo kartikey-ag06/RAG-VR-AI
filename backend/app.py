@@ -88,6 +88,7 @@ from auth import Auth
 from core.identity import ApiKeys, Identity, TenantContext, Tenants
 from core.config import ConfigStore
 from core.modules import ModuleGate, ModuleRegistry, RouteAliases
+from core.admin.product_access import register_product_access
 from core.observability import AuditLog
 from core.plugins import EventBus, Kernel, PackLoader
 from core.ai.prompts import PromptRegistry
@@ -134,6 +135,8 @@ SERVICES.get("tenants").ensure_default()
 CONFIG = SERVICES.get("config")           # central settings: global < tenant < tenant+module (core/config)
 AUDIT = SERVICES.get("audit")             # who did what (core/observability)
 MODULES = SERVICES.get("modules")         # feature modules + on/off per tenant (core/modules)
+CONFIG.declare("storage.evidence_enabled", "boolean", True, "Allow this product to store inspection photos")
+CONFIG.declare("ai.vision_model", "string", "", "Vision model for reading product labels")
 CONFIG.declare("ai.chat_model", "string", "", "Chat model for this scope; empty = choose automatically")
 CONFIG.declare("ai.provider", "string", "", "AI provider: '', 'groq', 'grok', 'bedrock', or 'foundry'",
                choices=("", "groq", "grok", "bedrock", "foundry"))
@@ -686,6 +689,7 @@ if CORE:
 _register("mcp", lambda: mcp_server.register(app, STORE, run_search, llm_complete, AUTH, CORE, identity=IDENTITY,
                                                    kernel=KERNEL))
 from core.admin import register_admin
+register_product_access(app, AUTH, IDENTITY, MODULES, LOADER, STORE, SERVICES.get("tenants"), AUDIT)
 _register("control plane", lambda: register_admin(app, IDENTITY, SERVICES.get("tenants"), SERVICES.get("keys"),
                                                     config=CONFIG, modules=MODULES, audit=AUDIT, loader=LOADER,
                                                     bus=BUS, emit=emit, ai_ledger=SERVICES.get("ai_ledger")))
