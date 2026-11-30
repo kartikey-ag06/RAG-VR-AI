@@ -718,6 +718,8 @@ class Store:
         for e in docs:
             mine = [(c["page"], c["text"]) for c, u in zip(chunks, chunk_doc_uid) if u == e["uid"]]
             texts = [t for _, t in mine]
+            if not texts:
+                continue
             sig = hashlib.sha1("\x00".join(texts).encode("utf-8")).hexdigest()   # changes when a page is revised
             f = self.emb / (f"{e['uid']}_{tag}.npy" if not e.get("_revn") else f"{e['uid']}_{tag}_r{e['_revn']}.npy")
             m = np.load(f) if f.exists() else None
