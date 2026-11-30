@@ -1,6 +1,6 @@
 {
   "id": "forklift-pre-use-check",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Forklift daily pre-use check",
   "description": "Walk around the forklift and do the daily checks in order before driving it. Demo room.",
   "clients": [
@@ -24,8 +24,8 @@
         2.8
       ],
       "look_at": [
-        0,
-        1.0,
+        -0.2,
+        0.9,
         -1.8
       ]
     },
@@ -35,14 +35,14 @@
         "label": "Forklift",
         "shape": "box",
         "position": [
-          0,
+          0.3,
           0.7,
           -1.8
         ],
         "size": [
-          1.2,
+          2.0,
           1.0,
-          2.0
+          1.2
         ],
         "color": "#f9a825",
         "interactive": false
@@ -52,14 +52,14 @@
         "label": "Mast",
         "shape": "box",
         "position": [
-          0,
+          -0.85,
           1.3,
-          -3.0
+          -1.8
         ],
         "size": [
-          1.0,
+          0.15,
           2.2,
-          0.15
+          1.0
         ],
         "color": "#424242",
         "interactive": false
@@ -69,14 +69,14 @@
         "label": "Forks",
         "shape": "box",
         "position": [
-          0,
+          -1.45,
           0.15,
-          -3.6
+          -1.8
         ],
         "size": [
-          0.8,
+          1.0,
           0.06,
-          1.0
+          0.8
         ],
         "color": "#616161"
       },
@@ -85,14 +85,14 @@
         "label": "Front tyre",
         "shape": "cylinder",
         "position": [
-          0.7,
-          0.3,
-          -2.4
+          -0.45,
+          0.32,
+          -1.12
         ],
         "size": [
-          0.55,
-          0.3,
-          0.55
+          0.6,
+          0.18,
+          0.6
         ],
         "color": "#212121"
       },
@@ -101,9 +101,9 @@
         "label": "Seat",
         "shape": "box",
         "position": [
-          0,
-          1.3,
-          -1.2
+          0.65,
+          1.28,
+          -1.8
         ],
         "size": [
           0.5,
@@ -118,9 +118,9 @@
         "label": "Seat belt",
         "shape": "box",
         "position": [
-          0.3,
+          0.65,
           1.45,
-          -1.2
+          -1.5
         ],
         "size": [
           0.05,
@@ -134,9 +134,9 @@
         "label": "Steering wheel",
         "shape": "cylinder",
         "position": [
-          0,
+          0.05,
           1.5,
-          -1.65
+          -1.8
         ],
         "size": [
           0.36,
@@ -151,9 +151,9 @@
         "label": "Horn button",
         "shape": "cylinder",
         "position": [
-          0,
+          0.05,
           1.53,
-          -1.65
+          -1.8
         ],
         "size": [
           0.08,
@@ -167,9 +167,9 @@
         "label": "Ignition key",
         "shape": "box",
         "position": [
-          0.45,
+          0.3,
           1.35,
-          -1.55
+          -1.38
         ],
         "size": [
           0.05,
@@ -183,9 +183,9 @@
         "label": "Parking brake lever",
         "shape": "cylinder",
         "position": [
-          -0.4,
+          0.25,
           1.35,
-          -1.5
+          -1.25
         ],
         "size": [
           0.05,

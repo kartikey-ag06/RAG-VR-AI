@@ -3,6 +3,7 @@
 Flow (all under /api/v1/packs/safety_simulator):
   trainer   GET  /rooms                      rooms this client may use (rooms/<id>/room.json, see rooms.py)
             GET  /rooms/{room_id}            full room, for the trainer's preview
+  both      GET  /rooms/{room_id}/files/...  the room's 3D model files (client rooms may show real equipment)
             GET  /trainees                   active trainee keys of this organisation
             POST /assignments                {id, trainee_key_id, room_id, room_revision} -> frozen copy of the room
   trainee   GET  /assignments                own assignments
@@ -20,12 +21,12 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.sdk import PolicyDenied
 
-from .rooms import catalog, load_rooms
+from .rooms import ROOMS_DIR, catalog, load_rooms
 
 TRAIN = "safety_simulator:train"
 PRACTICE = "safety_simulator:practice"
@@ -175,6 +176,20 @@ def register(ctx):
     def get_room(request: Request, room_id: str):
         principal = access(request, TRAIN)
         return room_for(principal, room_id).public()
+
+    FILE_TYPES = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".bin": "application/octet-stream",
+                  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+                  ".ktx2": "image/ktx2"}
+
+    @ctx.router.get("/rooms/{room_id}/files/{path:path}")
+    def room_file(request: Request, room_id: str, path: str):
+        principal = access(request, TRAIN, PRACTICE)
+        room_for(principal, room_id)                       # same client check as the room itself
+        folder = (ROOMS_DIR / room_id).resolve()
+        f = (folder / path).resolve()
+        if folder not in f.parents or f.suffix.lower() not in FILE_TYPES or f.name == "room.json" or not f.is_file():
+            raise PolicyDenied("File not found", 404)
+        return FileResponse(f, media_type=FILE_TYPES[f.suffix.lower()], headers={"Cache-Control": "private, max-age=3600"})
 
     @ctx.router.get("/trainees")
     def trainees(request: Request):

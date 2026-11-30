@@ -222,3 +222,42 @@ def test_admin_keys_and_anonymous_callers_are_refused(org):
     # the admin key belongs to the default organisation, where the pack is off: the Core refuses before the pack
     assert client.get(API + "/session", headers=org["admin"]).status_code in (401, 404)
     assert client.get(API + "/session").status_code in (401, 404)
+
+
+# ---------------------------------------------------------------- 3D player files and room model files
+def test_player_and_three_js_are_served_but_nothing_else():
+    for path in ("/safety-simulator/player.js", "/safety-simulator/vendor/three/build/three.module.js",
+                 "/safety-simulator/vendor/three/build/three.core.js",
+                 "/safety-simulator/vendor/three/examples/jsm/loaders/GLTFLoader.js"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript"), path
+    assert "max-age" in client.get("/safety-simulator/vendor/three/build/three.module.js").headers["cache-control"]
+    for path in ("/safety-simulator/vendor/three/LICENSE", "/safety-simulator/../app.py",
+                 "/safety-simulator/%2e%2e/%2e%2e/app.py", "/safety-simulator/rooms/loto-conveyor/room.json",
+                 "/safety-simulator/missing.js"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_room_model_files_need_a_key_of_that_client(org):
+    o = org
+    rooms = pack().ROOMS
+    folder = ROOMS_DIR / "zz-test-files"
+    (folder / "models").mkdir(parents=True)
+    (folder / "models" / "pump.glb").write_bytes(b"glTF-test")
+    (folder / "notes.txt").write_text("not a model")
+    data = rooms[LOTO].model_dump(mode="json")
+    rooms["zz-test-files"] = type(rooms[LOTO]).model_validate({**data, "id": "zz-test-files", "clients": [o["tenant"]]})
+    base = API + "/rooms/zz-test-files/files/"
+    try:
+        r = client.get(base + "models/pump.glb", headers=o["trainee"])
+        assert r.status_code == 200 and r.content == b"glTF-test" and r.headers["content-type"] == "model/gltf-binary"
+        assert client.get(base + "models/pump.glb", headers=o["trainer"]).status_code == 200
+        assert client.get(base + "models/pump.glb", headers=o["outsider"]).status_code == 404   # other client
+        assert client.get(base + "models/pump.glb").status_code in (401, 404)                 # no key
+        for bad in ("notes.txt", "room.json", "../loto-conveyor/room.json", "..%2f..%2frooms.py", "models/none.glb"):
+            assert client.get(base + bad, headers=o["trainee"]).status_code == 404, bad
+    finally:
+        rooms.pop("zz-test-files", None)
+        for f in sorted(folder.rglob("*"), reverse=True):
+            f.unlink() if f.is_file() else f.rmdir()
+        folder.rmdir()
