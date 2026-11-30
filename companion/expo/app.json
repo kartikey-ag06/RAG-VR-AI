@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "RAG-VR-AI Glasses",
+    "slug": "rag-vr-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "ragvrwearables",
+    "newArchEnabled": true,
+    "android": {
+      "package": "ai.ragvr.companion",
+      "permissions": ["android.permission.BLUETOOTH_CONNECT", "android.permission.INTERNET"]
+    },
+    "plugins": [
+      "expo-dev-client",
+      ["expo-build-properties", { "android": { "minSdkVersion": 31 } }],
+      "./plugins/withMetaWearables"
+    ],
+    "extra": { "eas": { "projectId": "02ccf82b-ccfa-4c37-8d46-4ad349b4a24d" } }
+  }
+}
