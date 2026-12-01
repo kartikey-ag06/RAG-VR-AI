@@ -12,6 +12,15 @@ const DesktopPreview = {
   async captureReceivingFrame(_orderId: string, _sessionId: string, _palletId: string) {
     throw new Error('Headset receiving requires the Android companion.');
   },
+  async startReceivingSpeech() { throw new Error('Glasses voice input requires the Android companion.'); },
+  async stopReceivingSpeech() { return true; },
+  async saveQueuedInspection(_payload: string) { throw new Error('Encrypted offline storage requires the Android companion.'); },
+  async listQueuedInspections(_orderId: string) { return '[]'; },
+  async removeQueuedInspection(_id: string) { return false; },
+  async saveReceivingContext(_orderId: string, _payload: string) { throw new Error('Encrypted offline storage requires the Android companion.'); },
+  async getReceivingContext(_orderId: string) { return null; },
+  async scanBleLoggers() { throw new Error('Bluetooth logger access requires the Android companion.'); },
+  async readBleLogger(_address: string, _serviceUuid: string, _characteristicUuid: string) { throw new Error('Bluetooth logger access requires the Android companion.'); },
   async disconnect() { emit('onStatus', { message: 'Glasses disconnected (PC preview).' }); return true; },
   addListener(name: string, listener: Listener) {
     const group = listeners.get(name) || new Set<Listener>();

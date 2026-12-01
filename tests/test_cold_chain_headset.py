@@ -37,7 +37,7 @@ def test_headset_only_session_and_web_regression(monkeypatch):
         })
         return {"Authorization": "Bearer " + result["secret"]}
 
-    receive = key("receive")
+    receive = key("receive", "ai:speech")
     publish = key("publish", "knowledge:read", "knowledge:write")
     clause = "CC-17: approved headset test rule."
     with pymupdf.open() as pdf:
@@ -81,6 +81,13 @@ def test_headset_only_session_and_web_regression(monkeypatch):
     assert call("POST", path + "/receiving-session", receive, json=start) == order
     call("POST", path + "/receiving-session", receive, status=409, json={"warehouse_zone": start["warehouse_zone"]})
     base = path + "/pallets/P1"
+    spoken = call("POST", base + "/voice/transcript?session_id=" + session_id, receive, json={
+        "transcript": "SKU S17, lot number LOT17, expiry date " + (date.today() + timedelta(days=90)).isoformat()
+    })
+    assert spoken["observations"]["source"] == "VOICE_FALLBACK"
+    assert spoken["observations"]["lot_number"] == "LOT17"
+    call("POST", base + "/voice/transcript?session_id=" + session_id, receive, status=422,
+         json={"transcript": "unstructured words only"})
     expires = date.today() + timedelta(days=90)
     label = patterned_label()
     qr = gs1_qr(f"(01){GTIN}(17){expires:%y%m%d}(10)LOT17", scale=8).point(lambda value: 210 if value > 127 else 25)
@@ -139,6 +146,28 @@ def test_headset_only_session_and_web_regression(monkeypatch):
     assert retry["verification"]["verdict"] == "RETRY_WIPE_OR_VOICE"
     assert retry["order"]["session_summary"]["active_pallet_id"] == "P2"
     assert call("PUT", second + "/inspect", receive, json=attempt) == retry
+
+    queued_frame = signed(pallet="P2")
+    queued = {
+        "frame": queued_frame, "revision": retry["order"]["revision"],
+        "captured_at": order["session_summary"]["started_at"], "expected_verdict": "PASS",
+        "observations": {"sku": "S17", "lot_number": "LOT17", "expiry_date": expires.isoformat(),
+                         "temp_strip_state": "WHITE", "manual_temp_c": 5, "source": "MANUAL_ENTRY"},
+    }
+    pallet_two = path + "/pallets/P2"
+    call("PUT", pallet_two + "/sync", receive, status=403, json={
+        "id": queued_frame["id"], "session_id": session_id, "revision": queued["revision"],
+        "captured_at": queued["captured_at"], "expected_verdict": "PASS", "jpeg": photo,
+        "evidence_source": "GLASSES_COMPANION", "observations": queued["observations"],
+    })
+    call("PUT", pallet_two + "/headset/sync", receive, status=403,
+         json={**queued, "frame": {**queued_frame, "jpeg": dark}})
+    dark_frame = signed(dark, pallet="P2")
+    call("PUT", pallet_two + "/headset/sync", receive, status=422, json={**queued, "frame": dark_frame})
+    synced = call("PUT", pallet_two + "/headset/sync", receive, json=queued)
+    assert synced["verification"]["verdict"] == "PASS"
+    assert synced["order"]["session_summary"]["complete"] is True
+    assert call("PUT", pallet_two + "/headset/sync", receive, json=queued) == synced
 
     normal = make_order("WEB17")
     normal_path = API + f"/orders/{normal['id']}"
