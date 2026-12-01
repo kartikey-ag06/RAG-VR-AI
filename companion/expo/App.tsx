@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import * as Speech from 'expo-speech';
 import Wearables, { type ReceivingFrame } from './modules/ragvr-wearables/src';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 type Citation = Record<string, unknown>;
@@ -11,13 +11,45 @@ const warehouseZones = ['CHILLED_2_TO_8C', 'SUBZERO_MINUS_20C'] as const;
 const strips = ['WHITE', 'GREEN', 'INTACT', 'RED_BREACHED', 'UNREADABLE'] as const;
 type Zone = typeof warehouseZones[number];
 type Strip = typeof strips[number];
-type ReceivingOrder = {id: string; number: string; revision: number; session_summary?: {
-  id: string; capture_mode?: string; active_pallet_id: string | null; pallet_index: number | null; total: number;
+type ReceivingRule = {min_c: number; max_c: number; shelf_days: number; strip_pass_state: Strip;
+  quarantine_zone: string; assigned_bay: string; version?: string};
+type ReceivingOrder = {id: string; number: string; revision: number; rules?: Record<string, ReceivingRule>;
+  pallets?: Record<string, {sku: string; expected_lot?: string | null}>; session_summary?: {
+  id: string; capture_mode?: string; started_at?: string; active_pallet_id: string | null; pallet_index: number | null; total: number;
 }};
-type LabelRead = {quality: {accepted: boolean; reason?: string}; observations?: {
-  sku?: string; lot_number?: string; expiry_date?: string; ocr_confidence?: number;
-}};
+type Observations = {sku?: string; lot_number?: string; expiry_date?: string; temp_strip_state?: Strip;
+  manual_temp_c?: number | null; ble_temp_c?: number | null; ble_excursion?: boolean; ocr_confidence?: number | null;
+  source?: 'CAMERA_BARCODE' | 'CAMERA_OCR' | 'VOICE_FALLBACK' | 'BLE_HYBRID' | 'MANUAL_ENTRY'};
+type LabelRead = {quality: {accepted: boolean; reason?: string}; observations?: Observations;
+  field_confidence?: Record<string, number>; ocr_status?: string};
+type QueuedInspection = {order_id: string; pallet_id: string; frame: ReceivingFrame; revision: number;
+  captured_at: string; expected_verdict: 'PASS' | 'QUARANTINE' | 'RETRY_WIPE_OR_VOICE';
+  observations: Observations; logger?: {logger_id: string; max_recorded_c: number; excursion: boolean}};
+type LoggerReading = {logger_id: string; max_recorded_c: number; excursion: boolean};
 type HeadsetResult = {order: ReceivingOrder; verification: {hud: {headline: string; speech: string}}};
+
+function isNetworkFailure(error: unknown) {
+  return error instanceof TypeError || (error instanceof Error && /network request failed|failed to fetch|network error|internet connection/i.test(error.message));
+}
+
+function localVerdict(order: ReceivingOrder, palletId: string, observation: Observations, receivedOn: string) {
+  const pallet = order.pallets?.[palletId];
+  const rule = pallet && order.rules?.[pallet.sku];
+  if (!pallet || !rule) throw new Error('The prepared order does not contain this pallet’s approved rule. Reconnect before inspecting.');
+  if (!observation.lot_number || !observation.expiry_date) return 'RETRY_WIPE_OR_VOICE' as const;
+  const temperature = observation.ble_temp_c ?? observation.manual_temp_c;
+  if (observation.ble_excursion || (temperature !== null && temperature !== undefined &&
+      (temperature < rule.min_c || temperature > rule.max_c)) || observation.temp_strip_state === 'RED_BREACHED') return 'QUARANTINE' as const;
+  const expiry = new Date(observation.expiry_date + 'T00:00:00Z').getTime();
+  const received = new Date(receivedOn).getTime();
+  if (!Number.isFinite(expiry) || !Number.isFinite(received)) return 'RETRY_WIPE_OR_VOICE' as const;
+  if (Math.floor((expiry - received) / 86400000) < rule.shelf_days) return 'QUARANTINE' as const;
+  if (!observation.sku) return 'RETRY_WIPE_OR_VOICE' as const;
+  if (observation.sku.toUpperCase() !== pallet.sku.toUpperCase() ||
+      (pallet.expected_lot && observation.lot_number.toUpperCase() !== pallet.expected_lot.toUpperCase())) return 'QUARANTINE' as const;
+  if (observation.temp_strip_state !== rule.strip_pass_state) return 'RETRY_WIPE_OR_VOICE' as const;
+  return 'PASS' as const;
+}
 export default function App() {
   const isPcPreview = Platform.OS === 'web';
   const [backendUrl, setBackendUrl] = useState('');
@@ -32,6 +64,7 @@ export default function App() {
   const [receivingMode, setReceivingMode] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [saved, setSaved] = useState(false);
+  const voiceTranscriptHandler = useRef<(transcript: string) => void>(() => {});
 
   useEffect(() => {
     AsyncStorage.getItem('ragvr.backendUrl').then((value) => { if (value) { setBackendUrl(value); setSaved(true); } }).catch(() => setStatus('Could not load saved settings.'));
@@ -50,7 +83,8 @@ export default function App() {
     });
     const transcriptSub = Wearables.addListener('onTranscript', (event: { text?: string }) => {
       const spoken = (event?.text || '').trim();
-      if (!spoken || receivingMode) return;
+      if (!spoken) return;
+      if (receivingMode) { setVoiceText(spoken); voiceTranscriptHandler.current(spoken); return; }
       setQuestion(spoken);
       if (handsFree) void askWithPhoto(spoken);
       else setStatus('Heard your question. Tap Capture + ask to send it with a photo.');
@@ -125,14 +159,31 @@ export default function App() {
   const [publicKey, setPublicKey] = useState('');
   const [temperature, setTemperature] = useState('');
   const [indicator, setIndicator] = useState<Strip | null>(null);
-  const [labelPhoto, setLabelPhoto] = useState<{frame: ReceivingFrame; read: LabelRead} | null>(null);
+  const [stripSuggestion, setStripSuggestion] = useState<Strip | null>(null);
+  const [labelPhoto, setLabelPhoto] = useState<{frame: ReceivingFrame; read: LabelRead; capturedAt: string} | null>(null);
+  const [sku, setSku] = useState('');
+  const [lotNumber, setLotNumber] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [observationSource, setObservationSource] = useState<NonNullable<Observations['source']>>('MANUAL_ENTRY');
+  const [confirmedFields, setConfirmedFields] = useState(false);
+  const [offlineCapture, setOfflineCapture] = useState(false);
+  const [queuedItems, setQueuedItems] = useState<QueuedInspection[]>([]);
+  const [voiceText, setVoiceText] = useState('');
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [bleDevices, setBleDevices] = useState<{address: string; name: string; rssi: number}[]>([]);
+  const [selectedBleAddress, setSelectedBleAddress] = useState('');
+  const [bleServiceUuid, setBleServiceUuid] = useState('');
+  const [bleCharacteristicUuid, setBleCharacteristicUuid] = useState('');
+  const [loggerReading, setLoggerReading] = useState<LoggerReading | null>(null);
   const inspectionScope = JSON.stringify([normalizedUrl(), token.trim(), orderId.trim()]);
   const activeOrder = receiving?.scope === inspectionScope ? receiving.order : null;
   const session = activeOrder?.session_summary;
   const canCapture = connected && receivingMode && !isPcPreview;
 
-  function clearCapture() {
-    setLabelPhoto(null); setIndicator(null); setTemperature('');
+  function clearCapture(keepLogger = false) {
+    setLabelPhoto(null); setIndicator(null); setStripSuggestion(null); setTemperature(''); setSku(''); setLotNumber(''); setExpiryDate('');
+    if (!keepLogger) setLoggerReading(null);
+    setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); setOfflineCapture(false); setVoiceText('');
   }
 
   async function receivingRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -145,6 +196,89 @@ export default function App() {
     const result = await response.json();
     if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Receiving request failed (HTTP ' + response.status + ').');
     return result as T;
+  }
+
+  async function applyVoiceTranscript(transcript: string) {
+    if (!activeOrder || !session?.active_pallet_id) { setStatus('Start receiving and open an active pallet before using voice input.'); return; }
+    try {
+      const result = await receivingRequest<{observations: Observations}>(
+        '/pallets/' + encodeURIComponent(session.active_pallet_id) + '/voice/transcript?session_id=' + encodeURIComponent(session.id),
+        'POST', {transcript});
+      const values = result.observations;
+      setSku(values.sku || ''); setLotNumber(values.lot_number || ''); setExpiryDate(values.expiry_date || '');
+      setStripSuggestion(values.temp_strip_state || null); setIndicator(null);
+      setObservationSource('VOICE_FALLBACK'); setConfirmedFields(false);
+      setStatus('Voice fields received. Review and confirm each value before submitting.');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not read the spoken fields.'); }
+  }
+  voiceTranscriptHandler.current = applyVoiceTranscript;
+
+  async function queueOfflineInspection(observations: Observations, pallet: string) {
+    if (!activeOrder || !session || !labelPhoto) throw new Error('No prepared headset session is available for offline capture.');
+    const capturedAt = labelPhoto.capturedAt;
+    const expectedVerdict = localVerdict(activeOrder, pallet, observations, capturedAt);
+    const item: QueuedInspection = {order_id: activeOrder.id, pallet_id: pallet, frame: labelPhoto.frame,
+      revision: activeOrder.revision, captured_at: capturedAt, expected_verdict: expectedVerdict, observations,
+      logger: loggerReading || undefined};
+    await Wearables.saveQueuedInspection(JSON.stringify(item));
+    const list = JSON.parse(await Wearables.listQueuedInspections(activeOrder.id)) as QueuedInspection[];
+    setQueuedItems(list);
+    await Wearables.saveReceivingContext(orderId.trim(), JSON.stringify({orderId: orderId.trim(), zone, order: activeOrder}));
+    setStatus(`Offline result ${expectedVerdict} is provisional. Saved securely; reconnect and sync before continuing.`);
+    clearCapture();
+  }
+
+  async function syncQueuedInspections() {
+    if (busy || !queuedItems.length || !activeOrder) return;
+    setBusy(true);
+    try {
+      let order = await receivingRequest<ReceivingOrder>('');
+      for (const item of queuedItems) {
+        const payload = {frame: item.frame, revision: order.revision, captured_at: item.captured_at,
+          expected_verdict: item.expected_verdict, observations: item.observations, logger: item.logger};
+        const result = await receivingRequest<{order: ReceivingOrder; verification: {hud: {headline: string; speech: string}}}>(
+          '/pallets/' + encodeURIComponent(item.pallet_id) + '/headset/sync', 'PUT', payload);
+        order = result.order;
+        await Wearables.removeQueuedInspection(item.frame.id);
+        setQueuedItems(JSON.parse(await Wearables.listQueuedInspections(order.id)) as QueuedInspection[]);
+        setStatus('Synced offline ' + result.verification.hud.headline + '.');
+        Speech.speak(result.verification.hud.speech);
+      }
+      setReceiving({scope: inspectionScope, order});
+      await Wearables.saveReceivingContext(orderId.trim(), JSON.stringify({orderId: orderId.trim(), zone, order}));
+      setStatus('Offline inspections synced and verified by Core.');
+    } catch (error) { setStatus(error instanceof Error ? `Sync paused: ${error.message}` : 'Sync paused; queued data is retained.'); }
+    finally { setBusy(false); }
+  }
+
+  async function scanBleLoggers() {
+    setBusy(true); setStatus('Scanning nearby BLE temperature loggers…');
+    try {
+      const found = JSON.parse(await Wearables.scanBleLoggers()) as {address: string; name: string; rssi: number}[];
+      setBleDevices(found);
+      setSelectedBleAddress(found[0]?.address || '');
+      setStatus(found.length ? `Found ${found.length} nearby BLE device${found.length === 1 ? '' : 's'}. Select the approved logger.` : 'No BLE devices found.');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'BLE scan failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function readBleLogger() {
+    if (!selectedBleAddress || !bleServiceUuid.trim() || !bleCharacteristicUuid.trim()) {
+      setStatus('Select a logger and enter its service and JSON characteristic UUIDs.'); return;
+    }
+    setBusy(true);
+    try {
+      const raw = await Wearables.readBleLogger(selectedBleAddress, bleServiceUuid.trim(), bleCharacteristicUuid.trim());
+      const parsed = JSON.parse(raw) as LoggerReading;
+      if (typeof parsed.logger_id !== 'string' || !Number.isFinite(parsed.max_recorded_c) || typeof parsed.excursion !== 'boolean') {
+        throw new Error('Logger JSON must contain logger_id, max_recorded_c and excursion.');
+      }
+      if (parsed.max_recorded_c < -100 || parsed.max_recorded_c > 80 || !/^[A-Za-z0-9][A-Za-z0-9_./: -]{0,79}$/.test(parsed.logger_id)) {
+        throw new Error('Logger ID or temperature is outside the supported range.');
+      }
+      setLoggerReading(parsed); setStatus(`Logger ${parsed.logger_id}: max ${parsed.max_recorded_c} °C, excursion ${parsed.excursion ? 'yes' : 'no'}.`);
+    } catch (error) { setStatus(error instanceof Error ? `Logger read failed: ${error.message}` : 'Logger read failed.'); }
+    finally { setBusy(false); }
   }
 
   async function beginReceiving() {
@@ -161,21 +295,47 @@ export default function App() {
       if (!order.session_summary) order = await receivingRequest('/receiving-session', 'POST',
         {warehouse_zone: zone, capture_mode: 'HEADSET'});
       setReceiving({scope: inspectionScope, order});
+      await Wearables.saveReceivingContext(orderId.trim(), JSON.stringify({orderId: orderId.trim(), zone, order}));
+      setQueuedItems(JSON.parse(await Wearables.listQueuedInspections(orderId.trim())) as QueuedInspection[]);
       setStatus(order.session_summary?.active_pallet_id ? 'Headset receiving session ready.' : 'Receiving is complete.');
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not open the receiving session.'); }
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        try {
+          const saved = await Wearables.getReceivingContext(orderId.trim());
+          if (!saved) throw error;
+          const context = JSON.parse(saved) as {order: ReceivingOrder; zone: Zone};
+          setZone(context.zone); setReceiving({scope: inspectionScope, order: context.order});
+          setQueuedItems(JSON.parse(await Wearables.listQueuedInspections(orderId.trim())) as QueuedInspection[]);
+          setStatus('Offline receiving session loaded. New inspections will stay pending until the server reconnects.');
+        } catch (offlineError) { setStatus(offlineError instanceof Error ? offlineError.message : 'No prepared offline order is cached.'); }
+      } else setStatus(error instanceof Error ? error.message : 'Could not open the receiving session.');
+    }
     finally { setBusy(false); }
   }
 
   async function readLabel() {
     const pallet = session?.active_pallet_id;
     if (busy || !canCapture || !activeOrder || !session || !pallet) return;
-    setBusy(true); clearCapture();
+    setBusy(true); clearCapture(true);
     try {
       const frame = await Wearables.captureReceivingFrame(activeOrder.id, session.id, pallet);
-      const read = await receivingRequest<LabelRead>('/pallets/' + encodeURIComponent(pallet) + '/headset/extract', 'POST', frame);
-      if (!read.quality.accepted) { setStatus('Retake the glasses photo. Frame check: ' + read.quality.reason); return; }
-      setLabelPhoto({frame, read});
-      setStatus('Headset frame checked. Confirm the observed strip before submitting.');
+      const capturedAt = new Date().toISOString();
+      try {
+        const read = await receivingRequest<LabelRead>('/pallets/' + encodeURIComponent(pallet) + '/headset/extract', 'POST', frame);
+        if (!read.quality.accepted) { setStatus('Retake the glasses photo. Frame check: ' + read.quality.reason); return; }
+        setLabelPhoto({frame, read, capturedAt});
+        setSku(read.observations?.sku || ''); setLotNumber(read.observations?.lot_number || '');
+        setExpiryDate(read.observations?.expiry_date || '');
+        setObservationSource(read.observations?.source || 'CAMERA_OCR');
+        setStripSuggestion(read.observations?.temp_strip_state || null);
+        setIndicator(null); setConfirmedFields(false); setOfflineCapture(false);
+        setStatus('Frame checked. Review extracted fields, confirm them, then verify the strip.');
+      } catch (error) {
+        if (!isNetworkFailure(error)) throw error;
+        const read: LabelRead = {quality: {accepted: true}, observations: {}};
+        setLabelPhoto({frame, read, capturedAt}); setOfflineCapture(true); setConfirmedFields(false);
+        setStatus('Offline: enter the label fields and strip manually. The result stays provisional until sync.');
+      }
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Headset capture failed.'); }
     finally { setBusy(false); }
   }
@@ -183,20 +343,39 @@ export default function App() {
   async function inspectPallet() {
     const pallet = session?.active_pallet_id;
     if (busy || !canCapture || !activeOrder || !session || !pallet || !labelPhoto || !indicator) return;
+    if (!confirmedFields || !sku.trim() || !lotNumber.trim() || !expiryDate.trim()) {
+      setStatus('Enter or review the SKU, lot and expiry, then confirm the label fields.');
+      return;
+    }
     const reading = temperature.trim() ? Number(temperature.trim()) : null;
     if (reading !== null && (!Number.isFinite(reading) || reading < -100 || reading > 80)) {
       setStatus('Enter a temperature between -100 and 80 °C.');
       return;
     }
     setBusy(true);
+    const observations: Observations = {sku: sku.trim(), lot_number: lotNumber.trim(), expiry_date: expiryDate.trim(),
+      temp_strip_state: indicator, manual_temp_c: reading, ble_temp_c: loggerReading?.max_recorded_c,
+      ble_excursion: loggerReading?.excursion || false, source: loggerReading ? 'BLE_HYBRID' : observationSource};
     try {
+      let currentOrder = activeOrder;
+      if (loggerReading && !offlineCapture) {
+        currentOrder = await receivingRequest<ReceivingOrder>('/pallets/' + encodeURIComponent(pallet) + '/logger', 'PUT',
+          {...loggerReading, session_id: session.id, revision: currentOrder.revision});
+        setReceiving({scope: inspectionScope, order: currentOrder});
+      }
       const result = await receivingRequest<HeadsetResult>('/pallets/' + encodeURIComponent(pallet) + '/headset/inspect', 'PUT',
-        {frame: labelPhoto.frame, revision: activeOrder.revision, strip_state: indicator, temperature_c: reading});
+        {frame: labelPhoto.frame, revision: currentOrder.revision, strip_state: indicator, temperature_c: reading, observations});
       setReceiving({scope: inspectionScope, order: result.order});
+      await Wearables.saveReceivingContext(orderId.trim(), JSON.stringify({orderId: orderId.trim(), zone, order: result.order}));
       setStatus(result.verification.hud.headline);
       Speech.speak(result.verification.hud.speech);
       clearCapture();
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Inspection failed.'); }
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        try { await queueOfflineInspection(observations, pallet); }
+        catch (queueError) { setStatus(queueError instanceof Error ? queueError.message : 'Could not save an offline inspection.'); }
+      } else setStatus(error instanceof Error ? error.message : 'Inspection failed.');
+    }
     finally { setBusy(false); }
   }
   async function disconnect() {
@@ -260,19 +439,61 @@ export default function App() {
             <Button key={value} label={value === warehouseZones[0] ? 'Chilled' : 'Sub-zero'}
               kind={zone === value ? 'green' : 'outline'} disabled={busy} onPress={() => setZone(value)} />)}</View>}
           <Button label="Start or resume receiving" kind="dark" disabled={busy || !canCapture} onPress={beginReceiving} />
+          {!!queuedItems.length && <>
+            <Text style={s.help}>Encrypted offline queue: {queuedItems.length} inspection{queuedItems.length === 1 ? '' : 's'} waiting for Core verification.</Text>
+            <Button label={busy ? 'Syncing…' : 'Sync queued inspections'} kind="green" disabled={busy || !canCapture} onPress={syncQueuedInspections} />
+          </>}
           {session && <Text style={s.help}>{session.active_pallet_id
             ? `${activeOrder?.number} · ${session.active_pallet_id} · Pallet ${session.pallet_index} of ${session.total}`
             : 'All pallets inspected.'}</Text>}
-          <Button label="Read label from glasses" kind="light" disabled={busy || !canCapture || !session?.active_pallet_id} onPress={readLabel} />
+          <Button label="Read label from glasses" kind="light" disabled={busy || !canCapture || !session?.active_pallet_id || queuedItems.length > 0} onPress={readLabel} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Hold to speak label fields" onPressIn={() => {
+            setVoiceListening(true);
+            void Wearables.startReceivingSpeech().catch(error => {
+              setVoiceListening(false); setStatus(error instanceof Error ? error.message : 'Could not start glasses voice input.');
+            });
+          }} onPressOut={() => {
+            setVoiceListening(false); void Wearables.stopReceivingSpeech().catch(() => {});
+          }} disabled={busy || !canCapture || !session?.active_pallet_id || !labelPhoto}
+            style={[s.button, voiceListening ? s.button_green : s.button_dark, (busy || !canCapture || !session?.active_pallet_id || !labelPhoto) && s.buttonDisabled]}>
+            <Text style={s.buttonText}>{voiceListening ? 'Listening… release to finish' : 'Hold to speak label fields'}</Text>
+          </Pressable>
+          {!!voiceText && <Text style={s.help}>Heard: {voiceText}</Text>}
+          <Text style={s.help}>Optional BLE logger. Configure the logger’s JSON GATT service and characteristic, then read its maximum temperature and excursion flag.</Text>
+          <TextInput style={s.input} placeholder="BLE service UUID" value={bleServiceUuid} editable={!busy}
+            autoCapitalize="none" onChangeText={setBleServiceUuid} />
+          <TextInput style={s.input} placeholder="JSON characteristic UUID" value={bleCharacteristicUuid} editable={!busy}
+            autoCapitalize="none" onChangeText={setBleCharacteristicUuid} />
+          <Button label={busy ? 'Scanning…' : 'Scan BLE loggers'} kind="outline" disabled={busy || !canCapture} onPress={scanBleLoggers} />
+          {bleDevices.map(device => <Button key={device.address} label={`${device.name} · ${device.rssi} dBm`}
+            kind={selectedBleAddress === device.address ? 'green' : 'outline'} disabled={busy}
+            onPress={() => setSelectedBleAddress(device.address)} />)}
+          <Button label={busy ? 'Reading logger…' : 'Read selected logger'} kind="light"
+            disabled={busy || !selectedBleAddress || !canCapture} onPress={readBleLogger} />
+          {!!loggerReading && <Text style={s.help}>Attached logger {loggerReading.logger_id}: {loggerReading.max_recorded_c} °C, excursion {loggerReading.excursion ? 'YES' : 'no'}.</Text>}
           {labelPhoto && session?.active_pallet_id && <>
-            <Text style={s.help}>SKU {labelPhoto.read.observations?.sku || 'unread'} · Lot {labelPhoto.read.observations?.lot_number || 'unread'}
-              {' · Expiry '}{labelPhoto.read.observations?.expiry_date || 'unread'}</Text>
+            {offlineCapture && <Text style={s.previewText}>OFFLINE CAPTURE · verdict pending server sync</Text>}
+            <Text style={s.help}>Review extracted suggestions. OCR is advisory; confirm the fields you can verify from the label.</Text>
+            <TextInput style={s.input} placeholder="SKU" value={sku} editable={!busy} onChangeText={value => { setSku(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />
+            <TextInput style={s.input} placeholder="Lot number" value={lotNumber} editable={!busy} onChangeText={value => { setLotNumber(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />
+            <TextInput style={s.input} placeholder="Expiry (YYYY-MM-DD)" value={expiryDate} editable={!busy} onChangeText={value => { setExpiryDate(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />
+            {!!stripSuggestion && <Text style={s.help}>Image/voice suggestion: {stripSuggestion}{labelPhoto.read.field_confidence?.temp_strip_state != null
+              ? ` · ${Math.round(labelPhoto.read.field_confidence.temp_strip_state * 100)}% confidence` : ''}. Select the observed strip below to confirm.</Text>}
+            <Button label={confirmedFields ? 'Label fields confirmed' : 'Confirm SKU, lot and expiry'} kind={confirmedFields ? 'green' : 'outline'}
+              disabled={busy || !sku.trim() || !lotNumber.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate.trim())}
+              onPress={() => {
+                const barcodeRead = observationSource === 'CAMERA_BARCODE' &&
+                  Object.values(labelPhoto.read.field_confidence || {}).every(value => value === 1);
+                setObservationSource(observationSource === 'VOICE_FALLBACK' ? 'VOICE_FALLBACK' : barcodeRead ? 'CAMERA_BARCODE' : 'MANUAL_ENTRY');
+                setConfirmedFields(true);
+              }} />
             <TextInput style={s.input} placeholder="Measured temperature (°C)" value={temperature}
               editable={!busy} onChangeText={setTemperature} keyboardType="numbers-and-punctuation" />
             <Text style={s.help}>Confirm the observed strip</Text>
             {strips.map(value => <Button key={value} label={value.replace('_', ' ')}
               kind={indicator === value ? 'green' : 'outline'} disabled={busy} onPress={() => setIndicator(value)} />)}
-            <Button label="Submit glasses inspection" kind="dark" disabled={busy || !canCapture || !indicator} onPress={inspectPallet} />
+            <Button label={offlineCapture ? 'Queue offline inspection' : 'Submit glasses inspection'} kind="dark"
+              disabled={busy || !canCapture || !indicator || !confirmedFields} onPress={inspectPallet} />
           </>}
         </View>        <View style={s.statusBox}><Text style={s.statusLabel}>STATUS</Text><Text style={s.status}>{status}</Text></View>
         <Text style={s.footer}>Photos are captured on request and sent to your configured backend. Model credentials stay on the server.</Text>

@@ -23,6 +23,7 @@ import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.core.types.RegistrationState
 import com.meta.wearable.dat.speech.addSpeech
+import com.meta.wearable.dat.speech.removeSpeech
 import com.meta.wearable.dat.speech.types.SpeechState
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -46,8 +47,16 @@ class RagVrWearablesModule : Module() {
   private var receivingOnly = false
   private var isRegistered = false
   private var speechJob: Job? = null
+  private var receivingSpeechJob: Job? = null
+  private var removeReceivingSpeech: (() -> Unit)? = null
+  private var pendingSpeechStart: Promise? = null
   private var registrationJob: Job? = null
   private var cameraLauncher: ActivityResultLauncher<Permission>? = null
+  private var microphoneLauncher: ActivityResultLauncher<Permission>? = null
+  private var blePermissionsLauncher: ActivityResultLauncher<Array<String>>? = null
+  private var pendingBleAction: (() -> Unit)? = null
+  private var offlineQueue: OfflineQueueStore? = null
+  private var bleLoggerClient: BleLoggerClient? = null
   private var bluetoothLauncher: ActivityResultLauncher<String>? = null
   private var pendingConnect: Promise? = null
   private val launcherId = AtomicInteger()
@@ -104,6 +113,57 @@ class RagVrWearablesModule : Module() {
         return@AsyncFunction
       }
       capture(promise) { jpeg -> ReceivingFrameSigner.sign(orderId, sessionId, palletId, jpeg.substringAfter(',')) }
+    }
+    AsyncFunction("startReceivingSpeech") { promise: Promise ->
+      val activeSession = session
+      if (!receivingOnly || activeSession == null) {
+        promise.reject("RAGVR_RECEIVING_MODE", "Connect the glasses for receiving before using voice input.", null)
+        return@AsyncFunction
+      }
+      if (removeReceivingSpeech != null) { promise.resolve(true); return@AsyncFunction }
+      pendingSpeechStart?.reject("RAGVR_REPLACED", "A newer voice request replaced this one.", null)
+      pendingSpeechStart = promise
+      scope.launch {
+        Wearables.checkPermissionStatus(Permission.MICROPHONE).onSuccess { permission ->
+          if (permission == PermissionStatus.Granted) attachReceivingSpeech(activeSession)
+          else requestMicrophonePermission()
+        }.onFailure { error, _ ->
+          pendingSpeechStart?.reject("RAGVR_MIC_PERMISSION", error.description, null)
+          pendingSpeechStart = null
+        }
+      }
+    }
+    AsyncFunction("stopReceivingSpeech") { promise: Promise ->
+      stopReceivingSpeech()
+      promise.resolve(true)
+    }
+    AsyncFunction("saveQueuedInspection") { payload: String -> offlineQueueStore().saveInspection(payload) }
+    AsyncFunction("listQueuedInspections") { orderId: String -> offlineQueueStore().listInspections(orderId) }
+    AsyncFunction("removeQueuedInspection") { id: String -> offlineQueueStore().removeInspection(id) }
+    AsyncFunction("saveReceivingContext") { orderId: String, payload: String ->
+      offlineQueueStore().saveContext(orderId, payload)
+    }
+    AsyncFunction("getReceivingContext") { orderId: String -> offlineQueueStore().getContext(orderId) }
+    AsyncFunction("scanBleLoggers") { promise: Promise ->
+      ensureBlePermissions(promise) {
+        try {
+          bleClient().scan { devices ->
+            val result = org.json.JSONArray()
+            devices.forEach { device -> result.put(org.json.JSONObject(device)) }
+            promise.resolve(result.toString())
+          }
+        } catch (error: Exception) { promise.reject("RAGVR_BLE_SCAN", error.message ?: "Could not scan for loggers.", error) }
+      }
+    }
+    AsyncFunction("readBleLogger") { address: String, service: String, characteristic: String, promise: Promise ->
+      ensureBlePermissions(promise) {
+        try {
+          bleClient().read(address, service, characteristic) { result ->
+            result.onSuccess(promise::resolve)
+              .onFailure { error -> promise.reject("RAGVR_BLE_READ", error.message ?: "Could not read the logger.", error) }
+          }
+        } catch (error: Exception) { promise.reject("RAGVR_BLE_READ", error.message ?: "Could not read the logger.", error) }
+      }
     }
     AsyncFunction("disconnect") { promise: Promise -> stopSession(); promise.resolve(true) }
     OnDestroy { stopSession(); registrationJob?.cancel(); scope.cancel() }
@@ -223,12 +283,81 @@ class RagVrWearablesModule : Module() {
     }.onFailure { error, _ -> emitStatus("Could not attach glasses speech: ${error.description}") }
   }
 
+  private fun requestMicrophonePermission() {
+    val activity = appContext.activityProvider?.currentActivity as? ComponentActivity
+    if (activity == null) {
+      pendingSpeechStart?.reject("RAGVR_NO_ACTIVITY", "Return to the app to grant glasses microphone permission.", null)
+      pendingSpeechStart = null
+      return
+    }
+    val launcher = microphoneLauncher ?: activity.activityResultRegistry.register(
+      "ragvr-microphone-${launcherId.incrementAndGet()}", Wearables.RequestPermissionContract()
+    ) { result ->
+      result.onSuccess { permission ->
+        val pending = pendingSpeechStart
+        if (permission == PermissionStatus.Granted && pending != null) session?.let(::attachReceivingSpeech)
+        else {
+          pending?.reject("RAGVR_MIC_PERMISSION", "Glasses microphone permission was not granted.", null)
+          pendingSpeechStart = null
+        }
+      }.onFailure { error, _ ->
+        pendingSpeechStart?.reject("RAGVR_MIC_PERMISSION", error.description, null)
+        pendingSpeechStart = null
+      }
+    }.also { microphoneLauncher = it }
+    launcher.launch(Permission.MICROPHONE)
+  }
+
+  private fun attachReceivingSpeech(activeSession: DeviceSession) {
+    val promise = pendingSpeechStart ?: return
+    activeSession.addSpeech().onSuccess { speech ->
+      val collector = scope.launch {
+        launch { speech.state.collect { state -> emitStatus("Glasses voice input: $state") } }
+        launch {
+          speech.transcriptions.collect { result ->
+            if (result?.isFinal == true && result.text.isNotBlank()) {
+              sendEvent("onTranscript", mapOf("text" to result.text.trim(), "mode" to "receiving"))
+            }
+          }
+        }
+      }
+      speech.start().onSuccess {
+        receivingSpeechJob = collector
+        removeReceivingSpeech = {
+          collector.cancel()
+          activeSession.removeSpeech().onFailure { error, _ -> emitStatus("Could not stop glasses voice input: ${error.description}") }
+          receivingSpeechJob = null
+          removeReceivingSpeech = null
+        }
+        pendingSpeechStart = null
+        promise.resolve(true)
+      }.onFailure { error, _ ->
+        collector.cancel()
+        activeSession.removeSpeech()
+        pendingSpeechStart = null
+        promise.reject("RAGVR_SPEECH_START", error.description, null)
+      }
+    }.onFailure { error, _ ->
+      pendingSpeechStart = null
+      promise.reject("RAGVR_SPEECH_ATTACH", error.description, null)
+    }
+  }
+
+  private fun stopReceivingSpeech() {
+    pendingSpeechStart?.reject("RAGVR_SPEECH_CANCELLED", "Voice input was released before it started.", null)
+    pendingSpeechStart = null
+    removeReceivingSpeech?.invoke()
+    receivingSpeechJob?.cancel()
+    receivingSpeechJob = null
+  }
+
   private fun failConnect(message: String) {
     pendingConnect?.reject("RAGVR_CONNECT_FAILED", message, null)
     pendingConnect = null; session = null; emitStatus(message)
   }
 
   private fun stopSession() {
+    stopReceivingSpeech()
     pendingConnect?.reject("RAGVR_DISCONNECTED", "Glasses connection was cancelled.", null)
     pendingConnect = null; speechJob?.cancel(); speechJob = null
     cameraReady = false; camera?.stop(); camera = null
@@ -237,6 +366,39 @@ class RagVrWearablesModule : Module() {
   }
 
   private fun emitStatus(message: String) = sendEvent("onStatus", mapOf("message" to message))
+
+  private fun offlineQueueStore(): OfflineQueueStore {
+    offlineQueue?.let { return it }
+    val context = appContext.reactContext?.applicationContext
+      ?: throw IllegalStateException("Android application context is unavailable.")
+    return OfflineQueueStore(context).also { offlineQueue = it }
+  }
+
+  private fun bleClient(): BleLoggerClient {
+    bleLoggerClient?.let { return it }
+    val context = appContext.reactContext?.applicationContext
+      ?: throw IllegalStateException("Android application context is unavailable.")
+    return BleLoggerClient(context).also { bleLoggerClient = it }
+  }
+
+  private fun ensureBlePermissions(promise: Promise, action: () -> Unit) {
+    val activity = appContext.activityProvider?.currentActivity as? ComponentActivity
+    if (activity == null) { promise.reject("RAGVR_NO_ACTIVITY", "Open the app to grant Bluetooth permissions.", null); return }
+    val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    if (permissions.all { ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED }) {
+      action(); return
+    }
+    pendingBleAction = action
+    val launcher = blePermissionsLauncher ?: activity.activityResultRegistry.register(
+      "ragvr-ble-${launcherId.incrementAndGet()}", ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+      val pending = pendingBleAction
+      pendingBleAction = null
+      if (results.values.all { it }) pending?.invoke()
+      else promise.reject("RAGVR_BLE_PERMISSION", "Bluetooth scan and connect permissions are required for logger readings.", null)
+    }.also { blePermissionsLauncher = it }
+    launcher.launch(permissions)
+  }
 
   private fun PhotoData.toJpegDataUrl(): String {
     val source = when (this) {

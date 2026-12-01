@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, model_validator
 
 Code = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9][A-Za-z0-9_./: -]*$")]
 PalletId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$")]
@@ -129,6 +129,7 @@ class HeadsetInspection(Payload):
     revision: int = Field(ge=0)
     strip_state: Literal["WHITE", "GREEN", "INTACT", "RED_BREACHED", "UNREADABLE"]
     temperature_c: FiniteFloat | None = Field(default=None, ge=-100, le=80, strict=True)
+    observations: ExtractedPalletData | None = None
 
 
 class SessionStart(Payload):
@@ -158,6 +159,19 @@ class Verdict(str, Enum):
     PASS = "PASS"
     QUARANTINE = "QUARANTINE"
     RETRY_WIPE_OR_VOICE = "RETRY_WIPE_OR_VOICE"
+
+
+class HeadsetQueuedInspection(Payload):
+    frame: HeadsetFrame
+    revision: int = Field(ge=0)
+    captured_at: AwareDatetime
+    expected_verdict: Verdict
+    observations: ExtractedPalletData
+    logger: LoggerReading | None = None
+
+
+class VoiceTranscript(Payload):
+    transcript: str = Field(min_length=1, max_length=1000)
 
 
 class RuleVerificationResult(Payload):

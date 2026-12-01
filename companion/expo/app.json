@@ -8,7 +8,8 @@
     "newArchEnabled": true,
     "android": {
       "package": "ai.ragvr.companion",
-      "permissions": ["android.permission.BLUETOOTH_CONNECT", "android.permission.INTERNET"]
+      "allowBackup": false,
+      "permissions": ["android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN", "android.permission.INTERNET"]
     },
     "plugins": [
       "expo-dev-client",

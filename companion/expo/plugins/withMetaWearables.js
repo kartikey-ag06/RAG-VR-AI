@@ -3,6 +3,9 @@ module.exports = function withMetaWearables(config) {
   return withAndroidManifest(config, (mod) => {
     const app = mod.modResults.manifest.application?.[0];
     if (!app) throw new Error('Android application entry is missing');
+    const permissions = mod.modResults.manifest['uses-permission'] || (mod.modResults.manifest['uses-permission'] = []);
+    const scanPermission = permissions.find((entry) => entry.$?.['android:name'] === 'android.permission.BLUETOOTH_SCAN');
+    if (scanPermission) scanPermission.$['android:usesPermissionFlags'] = 'neverForLocation';
     const metadata = app['meta-data'] || (app['meta-data'] = []);
     const values = [
       ['com.meta.wearable.mwdat.APPLICATION_ID', process.env.MWDAT_APPLICATION_ID || '0'],

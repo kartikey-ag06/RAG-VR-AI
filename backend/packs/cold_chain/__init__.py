@@ -25,8 +25,10 @@ from .hud_formatter import format_hud
 from .offline_sync import MAX_ATTEMPTS_PER_PALLET, QueuedInspection, attach_reading, capture_time, fingerprint
 from .pallet_extractor import extract_label
 from .rule_verifier import legacy_hold_reasons, verify
-from .schemas import (CaptureFrame, Disposition, HeadsetFrame, HeadsetInspection, Inspection,
-                      LoggerCapture, OrderImport, ReceivingSOPRule, Rule, SessionStart, Verdict)
+from .schemas import (CaptureFrame, Disposition, HeadsetFrame, HeadsetInspection,
+                      HeadsetQueuedInspection, Inspection,
+                      LoggerCapture, OrderImport, ReceivingSOPRule, Rule, SessionStart, Verdict,
+                      VoiceTranscript)
 from .sop_ingest import MAX_SOP_BYTES, approved_source, draft_rules, ingest_pdf, parse_pallets
 from .voice_fallback import AUDIO_FORMATS, MAX_AUDIO_BYTES, parse_transcript
 
@@ -311,6 +313,22 @@ def register(ctx):
             speech_slots.release()
         return {"transcript": transcript, "observations": parse_transcript(transcript).model_dump(mode="json")}
 
+    @ctx.router.post("/orders/{order_id}/pallets/{pallet_id}/voice/transcript")
+    def voice_transcript(request: Request, order_id: UUID, pallet_id: str, session_id: UUID,
+                         body: VoiceTranscript):
+        access(request, RECEIVE)
+        ctx.require(request, "ai:speech")
+        order = order_of(request, order_id)
+        pallet = pallet_of(order, pallet_id)
+        require_active(order, pallet, session_id)
+        if not order["rules"][pallet["sku"]].get("sop_uid"):
+            raise PolicyDenied("Voice fallback requires an SOP-backed rule.", 409)
+        observations = parse_transcript(body.transcript)
+        if not any(getattr(observations, field) is not None for field in
+                   ("sku", "lot_number", "expiry_date", "temp_strip_state")):
+            raise PolicyDenied("No recognized SKU, lot, expiry or strip value. Repeat the field after its name.", 422)
+        return {"transcript": body.transcript, "observations": observations.model_dump(mode="json")}
+
     @ctx.router.post("/orders/{order_id}/pallets/{pallet_id}/extract")
     def extract(request: Request, order_id: UUID, pallet_id: str, body: CaptureFrame):
         principal = access(request, RECEIVE)
@@ -391,6 +409,29 @@ def register(ctx):
     def sync(request: Request, order_id: UUID, pallet_id: str, body: QueuedInspection):
         return record_inspection(request, order_id, pallet_id, body, queued=body)
 
+    @ctx.router.put("/orders/{order_id}/pallets/{pallet_id}/headset/sync")
+    def sync_headset(request: Request, order_id: UUID, pallet_id: str, body: HeadsetQueuedInspection):
+        principal = access(request, RECEIVE)
+        order = order_of(request, order_id)
+        pallet = pallet_of(order, pallet_id)
+        frame = body.frame
+        headset_capture_key(order, pallet, frame, principal)
+        device, _ = verify_headset_frame(ctx, request, order_id, pallet["id"], frame)
+        image_bytes = normalize_evidence_jpeg(frame.jpeg)
+        try:
+            with Image.open(BytesIO(image_bytes)) as image:
+                quality = assess_frame(image, blur_floor=ctx.config.get(request, "frame_blur_floor"))
+        except Exception as exc:
+            raise PolicyDenied("The queued glasses photo could not be checked. Retake it after reconnecting.", 422) from exc
+        if quality.reason:
+            raise PolicyDenied(f"The queued glasses photo failed the frame check ({quality.reason}).", 422)
+        queued = QueuedInspection(
+            id=frame.id, session_id=frame.session_id, revision=body.revision, jpeg=frame.jpeg,
+            evidence_source=frame.source, observations=body.observations,
+            captured_at=body.captured_at, expected_verdict=body.expected_verdict, logger=body.logger,
+        )
+        return record_inspection(request, order_id, pallet_id, queued, queued=queued, headset_key_id=device)
+
     @ctx.router.put("/orders/{order_id}/pallets/{pallet_id}/headset/inspect")
     def inspect_headset(request: Request, order_id: UUID, pallet_id: str, body: HeadsetInspection):
         principal = access(request, RECEIVE)
@@ -403,7 +444,9 @@ def register(ctx):
         if (not record or record["id"] != str(frame.id) or record["fingerprint"] != digest
                 or record.get("headset_key_id") != device):
             raise PolicyDenied("Read a new headset frame before submitting this inspection.", 409)
-        observed = {**record["result"]["observations"], "temp_strip_state": body.strip_state,
+        base_observations = (body.observations.model_dump(mode="json") if body.observations
+                             else record["result"]["observations"])
+        observed = {**base_observations, "temp_strip_state": body.strip_state,
                     "manual_temp_c": body.temperature_c}
         inspection = Inspection(id=frame.id, session_id=frame.session_id, revision=body.revision,
                                 jpeg=frame.jpeg, evidence_source=frame.source, observations=observed)
