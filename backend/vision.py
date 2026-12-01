@@ -38,6 +38,13 @@ def register(app, provider, get_key, list_models, root, auth=None, spend=None, a
     override = root / "vision_model.txt"
 
     def vision_model():
+        # A use-case can choose its own vision model; active_module is set by the pack route gate.
+        if ai is not None and getattr(ai, "config", None) is not None:
+            from core.data.tenancy import active_module
+            module = active_module.get()
+            scoped = ai.config.get("ai.vision_model", module=module) if module else ""
+            if scoped:
+                return str(scoped).strip()
         if override.exists() and override.read_text().strip():
             return override.read_text().strip().splitlines()[0]
         if cache["model"] and time.time() - cache["t"] < 3600:

@@ -72,6 +72,43 @@ def register_admin(app, identity, tenants, keys, config=None, modules=None, audi
         log(req, "tenant.create", t["id"], tenant_id=t["id"], name=t.get("name"))
         return {"tenant": t}
 
+    @app.delete("/api/core/tenants/{tenant_id}/packs/{pack_id}")
+    def remove_pack(tenant_id: str, pack_id: str, req: Request):
+        """Remove a product from an organisation. Historical product data is retained for audit/re-enable."""
+        if (g := guard(req)) is not None:
+            return g
+        if no_tenant(tenant_id):
+            return bad(f"no tenant {tenant_id!r}", 404)
+        if modules is None or loader is None:
+            return bad("use-case administration is unavailable", 503)
+        manifest = (loader.manifests.get(pack_id) if loader else None)
+        if pack_id not in modules.modules or not manifest or manifest.kind != "pack":
+            return bad(f"no removable use case {pack_id!r}", 404)
+        modules.set_enabled(pack_id, tenant_id, False, actor(req))
+        revoked, removed_members = 0, 0
+        # Product access keys are revoked as a unit so leftover AI scopes cannot become orphaned credentials.
+        for key in keys.list(tenant_id):
+            if key.get("revoked") or not any(s.startswith(pack_id + ":") for s in key.get("scopes", [])):
+                continue
+            if keys.revoke(key["id"]):
+                revoked += 1
+        auth = getattr(identity, "auth", None)
+        if auth is not None:
+            for user in auth.users():
+                if user.get("tenant_id") != tenant_id or pack_id not in (user.get("products") or {}):
+                    continue
+                updated = dict(user)
+                updated["products"] = dict(user["products"])
+                updated["products"].pop(pack_id, None)
+                auth.kv.kv_put("user", user["id"], updated)
+                removed_members += 1
+            auth._cache = (0, [])
+        log(req, "module.remove", pack_id, tenant_id=tenant_id, revoked_keys=revoked,
+            member_assignments_removed=removed_members, historical_data_retained=True)
+        event("pack.removed", tenant_id, pack_id=pack_id)
+        return {"removed": True, "pack_id": pack_id, "revoked_keys": revoked,
+                "member_assignments_removed": removed_members, "historical_data_retained": True}
+
     # ------------------------------------------------------------ API keys
     @app.get("/api/core/keys")
     def list_keys(req: Request, tenant_id: str = ""):
