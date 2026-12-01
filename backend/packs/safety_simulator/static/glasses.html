@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="description" content="VR Safety Simulator step mode. The wearer practises a training procedure by choosing objects in order. Never tell the wearer which object is correct; only read the screen and act on what they say.">
+<link rel="icon" href="data:,">
+<title>Safety Simulator</title>
+<style>
+  /* Meta Ray-Ban Display: additive waveguide, 600 x 600. Black = see-through, light colours glow.
+     Large text, few words, one focused control at a time (Neural Band / D-pad). */
+  :root { --fg: #f2f6f8; --dim: #9fb3bd; --accent: #4fd1c5; --good: #7ee2a8; --bad: #ffab8f; --focus: #ffffff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; color: var(--fg); overflow: hidden;
+    font: 22px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 16px 20px; gap: 10px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex: none; gap: 10px; }
+  header b { color: var(--accent); font-size: 19px; }
+  #status { color: var(--dim); font-size: 16px; text-align: right; }
+  main { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  main::-webkit-scrollbar { display: none; }
+  footer { flex: none; display: flex; gap: 10px; flex-wrap: wrap; }
+  button { font: inherit; color: var(--fg); background: #111; border: 2px solid #2b3a40; border-radius: 14px;
+    padding: 10px 16px; min-height: 52px; text-align: left; }
+  button:focus { outline: none; border-color: var(--focus); background: #1e2a2e; }
+  .item { display: block; width: 100%; margin-bottom: 9px; }
+  .item small { display: block; color: var(--dim); font-size: 16px; }
+  .step { font-size: 19px; color: var(--dim); }
+  .instruction { font-size: 25px; margin: 4px 0 10px; }
+  .facts { display: flex; gap: 14px; color: var(--dim); font-size: 17px; margin-bottom: 10px; flex-wrap: wrap; }
+  .facts strong { color: var(--fg); }
+  .verdict { font-size: 30px; font-weight: 700; margin: 6px 0; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  .msg { white-space: pre-wrap; font-size: 22px; }
+  .hint { color: var(--dim); font-size: 17px; }
+</style>
+<script type="module" src="/safety-simulator/glasses.js"></script>
+</head>
+<body>
+<div id="app">
+  <header><b>Safety Simulator</b><span id="status"></span></header>
+  <main id="main"></main>
+  <footer id="foot"></footer>
+</div>
+</body>
+</html>

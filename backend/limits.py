@@ -64,7 +64,6 @@ BODY_LIMITS = [                     # (path prefix, max bytes) - first match win
     ("/api/meetings/", 25 * MB),
     ("/api/vision/", 8 * MB),       # a camera frame as base64
     ("/api/connectors/", 2 * MB),
-    ("/api/v1/packs/safety_simulator/documents", 21 * MB),  # approved SOP uploads
     ("/api/v1/packs/cold_chain/sop/documents", 21 * MB),  # approved cold-chain SOP PDFs
     ("", 1 * MB),                   # everything else is small JSON
 ]

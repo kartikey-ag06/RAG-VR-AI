@@ -39,12 +39,24 @@ The capture screen reads GS1-128 and QR labels with supported GS1 fields first. 
 
 A companion host can open `/cold-chain/capture` in a WebView and provide `window.ColdChainCompanion.postMessage(json)` or an iOS `coldChainCompanion` message handler. A user request sends `{"type":"cold-chain:capture","id":"<request-id>"}`. Capture one frame through the host camera integration and call `window.coldChainReceiveFrame(id, jpegDataUrl)` in that page within 12 seconds. The page ignores unmatched or expired requests. When the host provides `window.ColdChainCompanion.getStream()` returning a browser `MediaStream` with video tracks, the operator can instead open a live preview. Both inputs use the same JPEG and verifier pipeline as phone captures. The browser can also import a JPEG, PNG or WebP exported by the companion.
 
-## VR Safety Simulator pilot
+## VR Safety Simulator
 
-1. Select the organisation in Admin Centre, enable VR Micro-RAG Safety Simulator under Packs, and create a trainer key and individual trainee keys.
-2. At /safety-simulator, sign in as a trainer. Upload the organisation's approved PDF, DOCX or TXT SOP, then refresh the document list after the Core indexes it.
-3. Configure the virtual LOTO scenario with five verified excerpts, page numbers and trainer feedback. Approve and publish the scenario, then select a trainee to assign that version.
-4. Sign in as that trainee and open the assignment. Use the desktop controls or select Enter VR in a WebXR browser over HTTPS. In the headset, point at the training wall and select with a controller. Desktop and headset actions use the same server score. Cited SOP lookup and full debrief are available on the page.
-5. As trainer, review the completed scorecard, record a readiness decision, and export the JSON record with its scenario version, events and citations.
+Training rooms are built by our team for each client: one `room.json` per room in
+`backend/packs/safety_simulator/rooms/<room-id>/` (3D objects, ordered steps, scoring). A room lists the client
+organisations that may use it, or `["*"]` for demo rooms. **How to build one:** [rooms/README.md](safety_simulator/rooms/README.md)
+(template, check command, field reference, checklist).
 
-Use a training SOP approved for sharing with assigned trainees. The simulator uses one stationary virtual scenario and the approved excerpts for cited feedback. Its scorecard records training readiness for supervisor review.
+1. Select the organisation in Admin Centre, enable VR Safety Simulator under Packs, and create a trainer key and one practice key per trainee.
+2. The trainer opens `/safety-simulator`, picks one of the organisation's rooms (Preview in 3D) and assigns it to a trainee. The assignment keeps a frozen copy of that room version.
+3. The trainee starts the room and selects objects in the order the procedure requires. Each wrong selection costs the room's penalty and shows feedback; hints are free but counted. The server keeps the score and the time limit.
+4. The trainer reviews the finished scorecard (pass mark, mistakes, hints, time), records a readiness decision and exports the JSON record.
+
+Devices (same rooms, same scoring, the answer key stays on the server):
+
+| Device | Open | How the trainee selects |
+| --- | --- | --- |
+| VR headset (Quest, WebXR) | `/safety-simulator` → Enter VR | point + trigger, or pinch; left stick walks, right stick turns |
+| Desktop / laptop | `/safety-simulator` | drag to look, WASD to walk, click; or "Select an object from a list instead" |
+| Meta Ray-Ban Display | the glasses sign-in link shown when a practice key is created (`/safety-simulator/glasses#key=…`) | D-pad / Neural Band through a list of the room's objects; optional Meta AI voice |
+
+The scorecard records simulation readiness for supervisor review, not a competence certificate.

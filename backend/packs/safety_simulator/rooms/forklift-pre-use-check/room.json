@@ -1,0 +1,277 @@
+{
+  "id": "forklift-pre-use-check",
+  "version": "1.0.1",
+  "title": "Forklift daily pre-use check",
+  "description": "Walk around the forklift and do the daily checks in order before driving it. Demo room.",
+  "clients": [
+    "*"
+  ],
+  "scene": {
+    "environment": {
+      "size": [
+        10,
+        3.6,
+        9
+      ],
+      "floor": "#5a5f66",
+      "walls": "#dfe3e8",
+      "light": 1.1
+    },
+    "spawn": {
+      "position": [
+        0,
+        1.6,
+        2.8
+      ],
+      "look_at": [
+        -0.2,
+        0.9,
+        -1.8
+      ]
+    },
+    "objects": [
+      {
+        "id": "body",
+        "label": "Forklift",
+        "shape": "box",
+        "position": [
+          0.3,
+          0.7,
+          -1.8
+        ],
+        "size": [
+          2.0,
+          1.0,
+          1.2
+        ],
+        "color": "#f9a825",
+        "interactive": false
+      },
+      {
+        "id": "mast",
+        "label": "Mast",
+        "shape": "box",
+        "position": [
+          -0.85,
+          1.3,
+          -1.8
+        ],
+        "size": [
+          0.15,
+          2.2,
+          1.0
+        ],
+        "color": "#424242",
+        "interactive": false
+      },
+      {
+        "id": "forks",
+        "label": "Forks",
+        "shape": "box",
+        "position": [
+          -1.45,
+          0.15,
+          -1.8
+        ],
+        "size": [
+          1.0,
+          0.06,
+          0.8
+        ],
+        "color": "#616161"
+      },
+      {
+        "id": "front_tyre",
+        "label": "Front tyre",
+        "shape": "cylinder",
+        "position": [
+          -0.45,
+          0.32,
+          -1.12
+        ],
+        "size": [
+          0.6,
+          0.18,
+          0.6
+        ],
+        "color": "#212121"
+      },
+      {
+        "id": "seat",
+        "label": "Seat",
+        "shape": "box",
+        "position": [
+          0.65,
+          1.28,
+          -1.8
+        ],
+        "size": [
+          0.5,
+          0.15,
+          0.5
+        ],
+        "color": "#37474f",
+        "interactive": false
+      },
+      {
+        "id": "seatbelt",
+        "label": "Seat belt",
+        "shape": "box",
+        "position": [
+          0.65,
+          1.45,
+          -1.5
+        ],
+        "size": [
+          0.05,
+          0.35,
+          0.05
+        ],
+        "color": "#ef6c00"
+      },
+      {
+        "id": "steering",
+        "label": "Steering wheel",
+        "shape": "cylinder",
+        "position": [
+          0.05,
+          1.5,
+          -1.8
+        ],
+        "size": [
+          0.36,
+          0.04,
+          0.36
+        ],
+        "color": "#263238",
+        "interactive": false
+      },
+      {
+        "id": "horn",
+        "label": "Horn button",
+        "shape": "cylinder",
+        "position": [
+          0.05,
+          1.53,
+          -1.8
+        ],
+        "size": [
+          0.08,
+          0.03,
+          0.08
+        ],
+        "color": "#c62828"
+      },
+      {
+        "id": "ignition_key",
+        "label": "Ignition key",
+        "shape": "box",
+        "position": [
+          0.3,
+          1.35,
+          -1.38
+        ],
+        "size": [
+          0.05,
+          0.08,
+          0.03
+        ],
+        "color": "#bdbdbd"
+      },
+      {
+        "id": "parking_brake",
+        "label": "Parking brake lever",
+        "shape": "cylinder",
+        "position": [
+          0.25,
+          1.35,
+          -1.25
+        ],
+        "size": [
+          0.05,
+          0.3,
+          0.05
+        ],
+        "color": "#455a64"
+      },
+      {
+        "id": "checklist",
+        "label": "Pre-use checklist",
+        "shape": "panel",
+        "position": [
+          -2.8,
+          1.45,
+          -1.0
+        ],
+        "size": [
+          0.6,
+          0.8,
+          0.02
+        ],
+        "rotation_y": 35,
+        "color": "#ffffff",
+        "text": "FORKLIFT PRE-USE CHECKLIST\n1. Tyres  2. Forks  3. Seat belt\n4. Ignition  5. Horn  6. Parking brake\nReport any fault before use."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "read_checklist",
+      "label": "Read the pre-use checklist",
+      "target": "checklist",
+      "instruction": "Read the checklist before you start.",
+      "on_wrong": "Start with the checklist on the stand to your left."
+    },
+    {
+      "id": "tyres",
+      "label": "Inspect the tyres",
+      "target": "front_tyre",
+      "instruction": "Walk around and inspect the tyres for damage and wear.",
+      "hint": "Look at the front wheel.",
+      "on_wrong": "Check the tyres first - a damaged tyre can tip the truck."
+    },
+    {
+      "id": "forks",
+      "label": "Check the forks for cracks",
+      "target": "forks",
+      "instruction": "Inspect both forks for cracks and bends.",
+      "on_wrong": "Next on the list are the forks."
+    },
+    {
+      "id": "seatbelt",
+      "label": "Fasten the seat belt",
+      "target": "seatbelt",
+      "instruction": "Sit down and fasten the seat belt.",
+      "on_wrong": "Always put the seat belt on before starting the truck."
+    },
+    {
+      "id": "ignition",
+      "label": "Turn the ignition on",
+      "target": "ignition_key",
+      "instruction": "Turn the key to start the forklift.",
+      "on_wrong": "Start the forklift with the ignition key."
+    },
+    {
+      "id": "horn",
+      "label": "Test the horn",
+      "target": "horn",
+      "instruction": "Sound the horn to check it works.",
+      "hint": "The red button in the middle of the steering wheel.",
+      "on_wrong": "Test the horn - people must hear you coming."
+    },
+    {
+      "id": "parking_brake",
+      "label": "Test the parking brake",
+      "target": "parking_brake",
+      "instruction": "Check the parking brake holds the truck.",
+      "on_wrong": "The parking brake is the last check before driving.",
+      "on_right": "All checks done - the forklift is ready to use."
+    }
+  ],
+  "scoring": {
+    "start": 100,
+    "penalty": 10,
+    "pass_mark": 80,
+    "time_limit_s": 480
+  }
+}

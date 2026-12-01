@@ -235,7 +235,7 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
   try {
     const role = $(panel + '-role').value;
     const scopes = [pack + ':' + role];
-    if ((pack === 'safety_simulator' && role === 'train') || (pack === 'cold_chain' && role === 'publish')) {
+    if (pack === 'cold_chain' && role === 'publish') {
       scopes.push('knowledge:read', 'knowledge:write');
     }
     if (pack === 'cold_chain' && role === 'receive') scopes.push('ai:vision', 'ai:speech');
@@ -247,6 +247,13 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
     secret.textContent = result.secret;
     secret.style.display = 'block';
     message.textContent = 'Key for ' + organisation + '. Copy it now and share it with the assigned person.';
+    if (pack === 'safety_simulator' && role === 'practice') {
+      // Ray-Ban Display glasses: the trainee opens this link once; the part after # never reaches the server
+      const link = document.createElement('div');
+      link.style.marginTop = '8px';
+      link.append('Glasses sign-in link: ', location.origin + '/safety-simulator/glasses#key=' + encodeURIComponent(result.secret));
+      secret.append(link);
+    }
   } catch (error) { if (T() === organisation) message.textContent = error.message; }
   finally { await core(); }
 };

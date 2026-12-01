@@ -624,12 +624,25 @@ def safety_simulator_page():
     return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / "dashboard.html", headers=NO_CACHE)
 
 
-@app.get("/safety-simulator/{asset}")
+@app.get("/safety-simulator/glasses")
+def safety_simulator_glasses():
+    """Step mode for Meta Ray-Ban Display glasses (600 x 600, no 3D). Declared before the asset route below."""
+    return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / "glasses.html", headers=NO_CACHE)
+
+
+SAFETY_STATIC = (BACKEND_DIR / "packs" / "safety_simulator" / "static").resolve()
+
+
+@app.get("/safety-simulator/{asset:path}")
 def safety_simulator_asset(asset: str):
-    if asset not in ("app.js", "room.js"):
+    """The simulator's own JavaScript (app, room player) and its vendored three.js. Only .js files inside the pack's
+    static folder; room 3D models are NOT here - they need a key (/api/v1/packs/safety_simulator/rooms/.../files)."""
+    f = (SAFETY_STATIC / asset).resolve()
+    if SAFETY_STATIC not in f.parents or f.suffix != ".js" or not f.is_file():
         return Response(status_code=404)
-    return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / asset,
-                        media_type="text/javascript", headers=NO_CACHE)
+    vendored = SAFETY_STATIC / "vendor" in f.parents   # versioned copy: cache it; our own files: always fresh
+    return FileResponse(f, media_type="text/javascript",
+                        headers={"Cache-Control": "public, max-age=86400"} if vendored else NO_CACHE)
 
 
 # ---------------------------------------------------------------- admin: users (RBAC) + status
