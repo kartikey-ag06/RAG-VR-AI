@@ -14,7 +14,7 @@ import os
 import secrets
 import time
 
-from core.data.tenancy import current_tenant, doc_tenant
+from core.data.tenancy import active_module, current_tenant, doc_tenant, service_products
 
 LOCAL = {"127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -62,12 +62,13 @@ class Auth:
             return False
         uid = entry.get("uid")
         grant = self.kv.kv_get("document_access", uid) if uid else None
-        if user is not None and "products" in user and not grant:
+        if not grant and (service_products.get() or (user is not None and "products" in user)):
             return False
         if grant:
-            from core.data.tenancy import active_module
             product = active_module.get()
             allowed = {grant["owner"], *grant["shared"]}
+            if user is None and product in allowed and product in service_products.get():
+                return self.can_see(entry.get("groups", []), user)
             if (not user or user.get("tenant_id") != current_tenant() or
                     product not in allowed or product not in user.get("products", {})):
                 return False

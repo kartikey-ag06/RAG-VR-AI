@@ -41,7 +41,19 @@ def test_delegated_membership_reading_and_document_sharing(monkeypatch):
         page = "/api/products/qsr_opening/documents/" + doc["uid"] + "/pages/1"
         call("PUT", sharing, delegated, {"owner":"cold_chain","shared":[]})
         call("GET", page, user, expected=404)
+        owner_page = page.replace("qsr_opening", "cold_chain")
+        assert call("GET", owner_page, user)["text"] == "Approved procedure"
+        other = "other-" + uuid4().hex[:8]
+        call("POST", "/api/core/tenants", admin, {"id": other})
+        call("PUT", f"/api/core/tenants/{other}/packs/qsr_opening", admin, {"enabled": True})
+        outsider = call("POST", f"/api/organizations/{other}/members", admin,
+                        {"name": "Other receiver", "products": {"qsr_opening": []}})
+        foreign = {"X-VR-Token": outsider["token"]}
+        call("PUT", sharing, foreign, {"owner": "qsr_opening"}, expected=403)
         call("PUT", sharing, delegated, {"owner":"cold_chain","shared":["qsr_opening"]})
+        call("GET", page, foreign, expected=404)
+        assert call("GET", "/api/products/qsr_opening/documents", foreign) == []
+        call("DELETE", f"/api/organizations/{other}/members/" + outsider["member"]["id"], admin)
         assert call("GET", page, user)["text"] == "Approved procedure"
         call("PUT", sharing, delegated, {"owner":"cold_chain","shared":[]})
         call("GET", page, user, expected=404)
@@ -50,3 +62,9 @@ def test_delegated_membership_reading_and_document_sharing(monkeypatch):
     finally:
         call("DELETE",root+"/members/"+created["member"]["id"],delegated)
         call("DELETE",root+"/members/"+manager["member"]["id"],admin)
+
+
+def test_invalid_service_key_cannot_read_default_tenant_index():
+    client = TestClient(backend.app)
+    response = client.get("/rag/index.json", headers={"Authorization": "Bearer vrk_invalid"})
+    assert response.status_code == 401

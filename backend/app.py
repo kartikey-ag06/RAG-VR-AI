@@ -322,7 +322,7 @@ def rag_index(req: Request):
             _ix_cache[key] = entry
             while len(_ix_cache) > 8:           # a few permission sets per version; old versions fall out
                 _ix_cache.pop(next(iter(_ix_cache)))
-    headers = {"ETag": entry["etag"], "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding, X-VR-Token"}
+    headers = {"ETag": entry["etag"], "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding, Authorization, X-VR-Token"}
     if entry["etag"] in (req.headers.get("if-none-match") or ""):
         return Response(status_code=304, headers=headers)
     if "gzip" in (req.headers.get("accept-encoding") or ""):

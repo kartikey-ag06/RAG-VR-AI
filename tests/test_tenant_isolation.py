@@ -187,7 +187,7 @@ def test_middleware_tenant_reaches_worker_threads(acme):
         assert client.get("/__test/tenant", headers=acme["hdr"]).json()["t"] == "acme"
         assert client.get("/__test/tenant").json()["t"] == DEFAULT_TENANT
         bad = {"Authorization": "Bearer vrk_000000000000.wrongwrongwrongwrongwrong"}
-        assert client.get("/__test/tenant", headers=bad).json()["t"] == DEFAULT_TENANT   # never "acme" by accident
+        assert client.get("/__test/tenant", headers=bad).status_code == 401
     finally:
         backend.app.router.routes = [r for r in backend.app.router.routes if getattr(r, "path", "") != "/__test/tenant"]
 

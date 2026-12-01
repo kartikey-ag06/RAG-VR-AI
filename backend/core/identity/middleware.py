@@ -1,11 +1,10 @@
-"""TenantContext - sets the current tenant for each HTTP request from the caller's identity (Phase 4 part 2b).
-
-It never rejects a request: endpoints decide access (401/403). A caller whose credentials cannot be resolved
-(e.g. a wrong API key) runs as DEFAULT_TENANT here - and the endpoint then refuses the bad key itself.
-"""
+"""Resolve HTTP tenant and product access before routing."""
 from starlette.requests import Request
+from starlette.responses import JSONResponse
 
-from core.data.tenancy import DEFAULT_TENANT, reset_tenant, set_tenant
+from core.identity.keys import PACK_SCOPES
+from core.sdk.context import PolicyDenied
+from core.data.tenancy import reset_tenant, set_tenant, service_products
 
 
 class TenantContext:
@@ -19,10 +18,18 @@ class TenantContext:
             principal, user = self.identity.resolve(Request(scope))
             tenant = principal.tenant_id
             scope["product_memberships"] = (user or {}).get("products")
-        except Exception:
-            tenant = DEFAULT_TENANT
+        except PolicyDenied as error:
+            return await JSONResponse({"error": error.reason}, status_code=error.status)(scope, receive, send)
+        products = frozenset()
+        if principal.kind == "service" and not principal.has("admin"):
+            products = frozenset(scope_name.partition(":")[0] for scope_name in principal.scopes
+                                 if scope_name in PACK_SCOPES)
+            if products:
+                scope["product_memberships"] = products
+        service_token = service_products.set(products)
         token = set_tenant(tenant)
         try:
             await self.app(scope, receive, send)
         finally:
+            service_products.reset(service_token)
             reset_tenant(token)

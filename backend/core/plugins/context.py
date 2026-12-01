@@ -237,6 +237,9 @@ class _Documents:
     def add(self, request, filename, data):
         principal = self.ctx.require(request, "knowledge:write")
         entry = self._store.add(filename, data, tenant_id=principal.tenant_id)
+        self.ctx.kernel.kv.kv_put("document_access", entry["uid"], {
+            "id": entry["uid"], "owner": self.ctx.module_id, "shared": [],
+        })
         self.ctx.kernel.emit("document.added", {"doc_uid": entry["uid"], "name": entry["name"],
                                                "source": self.ctx.module_id}, tenant_id=principal.tenant_id)
         return entry

@@ -18,6 +18,8 @@ GLOBAL_KINDS = frozenset({"user", "apikey", "tenant", "embsig",                 
 KIND_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})?$")   # "<module>.<kind>" for modules
 TENANT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 
+service_products = ContextVar("vr_rag_service_products", default=frozenset())
+
 active_module = ContextVar("vr_rag_module", default=None)
 
 _current = ContextVar("vr_rag_tenant", default=DEFAULT_TENANT)
