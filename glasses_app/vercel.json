@@ -78,6 +78,10 @@
       "destination": "https://vr-rag-backend.onrender.com/admin"
     },
     {
+      "source": "/product-library",
+      "destination": "https://vr-rag-backend.onrender.com/product-library"
+    },
+    {
       "source": "/mcp",
       "destination": "https://vr-rag-backend.onrender.com/mcp"
     }

@@ -1,0 +1,266 @@
+layer,method,path,handler_or_target,source
+Backend,GET,/admin,admin_page,backend/app.py:662
+Backend,GET,/api/admin/status,admin_status,backend/app.py:667
+Backend,POST,/api/admin/users,admin_user_add,backend/app.py:676
+Backend,DELETE,/api/admin/users/{uid},admin_user_delete,backend/app.py:688
+Backend,POST,/api/assistant/intent,intent,backend/assistant.py:278
+Backend,GET,/api/calendar,calendar,backend/assistant.py:193
+Backend,GET,/api/calendar/sources,list_sources,backend/calsync.py:242
+Backend,POST,/api/calendar/sources,add_source,backend/calsync.py:246
+Backend,DELETE,/api/calendar/sources/{sid},del_source,backend/calsync.py:267
+Backend,POST,/api/calendar/sources/{sid}/test,test_source,backend/calsync.py:276
+Backend,GET,/api/connectors,list_connectors,backend/connectors.py:190
+Backend,POST,/api/connectors,save_connector,backend/connectors.py:202
+Backend,DELETE,/api/connectors/{cid},delete_connector,backend/connectors.py:227
+Backend,POST,/api/connectors/{cid}/test,test_connector,backend/connectors.py:235
+Backend,GET,/api/core/ai/usage,ai_usage,backend/core/admin/routes.py:289
+Backend,GET,/api/core/audit,audit_list,backend/core/admin/routes.py:285
+Backend,DELETE,/api/core/config,config_delete,backend/core/admin/routes.py:168
+Backend,GET,/api/core/config,config_get,backend/core/admin/routes.py:143
+Backend,PUT,/api/core/config,config_put,backend/core/admin/routes.py:150
+Backend,GET,/api/core/config/history,config_history,backend/core/admin/routes.py:182
+Backend,POST,/api/core/config/rollback,config_rollback,backend/core/admin/routes.py:186
+Backend,GET,/api/core/events,events_recent,backend/core/admin/routes.py:232
+Backend,GET,/api/core/keys,list_keys,backend/core/admin/routes.py:113
+Backend,POST,/api/core/keys,create_key,backend/core/admin/routes.py:117
+Backend,DELETE,/api/core/keys/{key_id},revoke_key,backend/core/admin/routes.py:128
+Backend,GET,/api/core/packs,packs,backend/core/admin/routes.py:207
+Backend,GET,/api/core/packs/{pack_id},pack_one,backend/core/admin/routes.py:225
+Backend,GET,/api/core/tenants,list_tenants,backend/core/admin/routes.py:60
+Backend,POST,/api/core/tenants,create_tenant,backend/core/admin/routes.py:64
+Backend,GET,/api/core/tenants/{tenant_id}/limits,limits_get,backend/core/admin/routes.py:257
+Backend,PUT,/api/core/tenants/{tenant_id}/limits,limits_put,backend/core/admin/routes.py:265
+Backend,DELETE,/api/core/tenants/{tenant_id}/packs/{pack_id},remove_pack,backend/core/admin/routes.py:75
+Backend,PUT,/api/core/tenants/{tenant_id}/packs/{pack_id},pack_toggle,backend/core/admin/routes.py:241
+Backend,GET,/api/directions,directions,backend/navigation.py:148
+Backend,POST,/api/expert/call,call,backend/expert.py:81
+Backend,GET,/api/expert/ice,ice,backend/expert.py:77
+Backend,GET,/api/expert/rooms,list_rooms,backend/expert.py:92
+Backend,GET,/api/expert/{rid},room,backend/expert.py:101
+Backend,POST,/api/expert/{rid}/end,end,backend/expert.py:135
+Backend,GET,/api/expert/{rid}/poll,poll,backend/expert.py:125
+Backend,POST,/api/expert/{rid}/send,send,backend/expert.py:106
+Backend,GET,/api/files,files_list,backend/app.py:226
+Backend,POST,/api/files,files_upload,backend/app.py:233
+Backend,DELETE,/api/files/{uid},files_delete,backend/app.py:254
+Backend,PATCH,/api/files/{uid},files_patch,backend/app.py:266
+Backend,POST,/api/grok,grok,backend/app.py:413
+Backend,GET,/api/grok/models,models,backend/app.py:388
+Backend,GET,/api/grok/status,status,backend/app.py:374
+Backend,POST,/api/grok/stream,grok_stream,backend/app.py:451
+Backend,GET,/api/index/version,index_version,backend/app.py:282
+Backend,GET,/api/meetings,list_meetings,backend/meetings.py:139
+Backend,POST,/api/meetings,start,backend/meetings.py:79
+Backend,DELETE,/api/meetings/{mid},del_meeting,backend/meetings.py:151
+Backend,GET,/api/meetings/{mid},get_meeting,backend/meetings.py:146
+Backend,POST,/api/meetings/{mid}/actions-to-reminders,actions_to_reminders,backend/meetings.py:158
+Backend,GET,/api/meetings/{mid}/export,export,backend/meetings.py:174
+Backend,POST,/api/meetings/{mid}/segment,segment,backend/meetings.py:99
+Backend,POST,/api/meetings/{mid}/stop,stop,backend/meetings.py:113
+Backend,GET,/api/my-products,my_products,backend/core/admin/product_access.py:30
+Backend,GET,/api/notes,notes,backend/assistant.py:224
+Backend,POST,/api/notes,note_add,backend/assistant.py:230
+Backend,DELETE,/api/notes/{nid},note_delete,backend/assistant.py:242
+Backend,GET,/api/organizations/{org}/documents,documents,backend/core/admin/product_access.py:102
+Backend,PUT,/api/organizations/{org}/documents/{uid}/sharing,share,backend/core/admin/product_access.py:110
+Backend,GET,/api/organizations/{org}/members,members,backend/core/admin/product_access.py:82
+Backend,POST,/api/organizations/{org}/members,create,backend/core/admin/product_access.py:87
+Backend,DELETE,/api/organizations/{org}/members/{uid},remove,backend/core/admin/product_access.py:95
+Backend,PUT,/api/organizations/{org}/members/{uid},update,backend/core/admin/product_access.py:91
+Backend,GET,/api/organizations/{org}/product-roles,roles,backend/core/admin/product_access.py:134
+Backend,GET,/api/pins,pins,backend/workflows.py:318
+Backend,POST,/api/pins,pin_add,backend/workflows.py:322
+Backend,GET,/api/pins/page/{uid}/{page},pin_page_image,backend/workflows.py:349
+Backend,DELETE,/api/pins/{pid},pin_delete,backend/workflows.py:342
+Backend,GET,/api/places,places,backend/navigation.py:168
+Backend,GET,/api/products/{product}/documents,library,backend/core/admin/product_access.py:122
+Backend,GET,/api/products/{product}/documents/{uid}/pages/{page},read_page,backend/core/admin/product_access.py:140
+Backend,GET,/api/reminders,reminders,backend/assistant.py:141
+Backend,POST,/api/reminders,reminder_add,backend/assistant.py:148
+Backend,DELETE,/api/reminders/{rid},reminder_delete,backend/assistant.py:185
+Backend,PATCH,/api/reminders/{rid},reminder_patch,backend/assistant.py:164
+Backend,POST,/api/search,search,backend/app.py:196
+Backend,POST,/api/server/stop,stop,backend/app.py:724
+Backend,GET,/api/sessions,sessions,backend/workflows.py:177
+Backend,POST,/api/sessions,session_new,backend/workflows.py:140
+Backend,GET,/api/sessions/kinds,report_kinds,backend/workflows.py:74
+Backend,GET,/api/sessions/{sid},session_get,backend/workflows.py:182
+Backend,GET,/api/sessions/{sid}/export,session_export,backend/workflows.py:282
+Backend,POST,/api/sessions/{sid}/log,session_log,backend/workflows.py:157
+Backend,POST,/api/sessions/{sid}/send,session_send,backend/workflows.py:298
+Backend,POST,/api/stt,stt,backend/app.py:494
+Backend,POST,/api/teleprompter/script,make_script,backend/meetings.py:216
+Backend,GET,/api/teleprompter/scripts,scripts,backend/meetings.py:240
+Backend,POST,/api/teleprompter/scripts,save_script,backend/meetings.py:244
+Backend,DELETE,/api/teleprompter/scripts/{sid},del_script,backend/meetings.py:255
+Backend,POST,/api/translate,translate,backend/assistant.py:115
+Backend,GET,/api/v1/agent/approvals/{approval_id},v1_agent_approval_get,backend/api_v1.py:630
+Backend,POST,/api/v1/agent/approvals/{approval_id}/approve,v1_agent_approval_approve,backend/api_v1.py:644
+Backend,POST,/api/v1/agent/approvals/{approval_id}/reject,v1_agent_approval_reject,backend/api_v1.py:660
+Backend,POST,/api/v1/agent/run,v1_agent_run,backend/api_v1.py:610
+Backend,POST,/api/v1/ask,v1_ask,backend/api_v1.py:361
+Backend,POST,/api/v1/ask/stream,v1_ask_stream,backend/api_v1.py:373
+Backend,GET,/api/v1/documents,v1_documents,backend/api_v1.py:334
+Backend,GET,/api/v1/documents/{uid}/pages/{page},v1_page,backend/api_v1.py:545
+Backend,GET,/api/v1/health,v1_health,backend/api_v1.py:318
+Backend,GET,/api/v1/packs/cold_chain/orders,list_orders,backend/packs/cold_chain/__init__.py:347
+Backend,POST,/api/v1/packs/cold_chain/orders,import_order,backend/packs/cold_chain/__init__.py:318
+Backend,POST,/api/v1/packs/cold_chain/orders/preview,preview_order,backend/packs/cold_chain/__init__.py:310
+Backend,GET,/api/v1/packs/cold_chain/orders/{order_id},get_order,backend/packs/cold_chain/__init__.py:359
+Backend,GET,/api/v1/packs/cold_chain/orders/{order_id}/audit.csv,audit_csv,backend/packs/cold_chain/__init__.py:727
+Backend,GET,/api/v1/packs/cold_chain/orders/{order_id}/evidence/{digest},evidence,backend/packs/cold_chain/__init__.py:696
+Backend,GET,/api/v1/packs/cold_chain/orders/{order_id}/export,export,backend/packs/cold_chain/__init__.py:707
+Backend,POST,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/extract,extract,backend/packs/cold_chain/__init__.py:453
+Backend,POST,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/headset/extract,extract_headset,backend/packs/cold_chain/__init__.py:469
+Backend,PUT,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/headset/inspect,inspect_headset,backend/packs/cold_chain/__init__.py:556
+Backend,PUT,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/headset/sync,sync_headset,backend/packs/cold_chain/__init__.py:533
+Backend,PUT,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/inspect,inspect,backend/packs/cold_chain/__init__.py:525
+Backend,PUT,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/logger,attach_logger,backend/packs/cold_chain/__init__.py:386
+Backend,PUT,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/review,review,backend/packs/cold_chain/__init__.py:680
+Backend,PUT,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/sync,sync,backend/packs/cold_chain/__init__.py:529
+Backend,POST,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/voice,voice,backend/packs/cold_chain/__init__.py:404
+Backend,POST,/api/v1/packs/cold_chain/orders/{order_id}/pallets/{pallet_id}/voice/transcript,voice_transcript,backend/packs/cold_chain/__init__.py:437
+Backend,POST,/api/v1/packs/cold_chain/orders/{order_id}/receiving-session,begin_receiving,backend/packs/cold_chain/__init__.py:364
+Backend,GET,/api/v1/packs/cold_chain/rules,rules,backend/packs/cold_chain/__init__.py:255
+Backend,PUT,/api/v1/packs/cold_chain/rules,publish,backend/packs/cold_chain/__init__.py:297
+Backend,GET,/api/v1/packs/cold_chain/session,session,backend/packs/cold_chain/__init__.py:248
+Backend,GET,/api/v1/packs/cold_chain/sop/documents,sop_documents,backend/packs/cold_chain/__init__.py:260
+Backend,POST,/api/v1/packs/cold_chain/sop/documents,upload_sop,backend/packs/cold_chain/__init__.py:265
+Backend,GET,/api/v1/packs/cold_chain/sop/documents/{uid}/pages/{page},sop_page,backend/packs/cold_chain/__init__.py:271
+Backend,PUT,/api/v1/packs/cold_chain/sop/rules,publish_sop_rule,backend/packs/cold_chain/__init__.py:301
+Backend,POST,/api/v1/packs/healthcare_sop/checklist,make_checklist,backend/packs/healthcare_sop/__init__.py:44
+Backend,GET,/api/v1/packs/healthcare_sop/dashboard,dashboard,backend/packs/healthcare_sop/__init__.py:64
+Backend,POST,/api/v1/packs/healthcare_sop/signoff,signoff,backend/packs/healthcare_sop/__init__.py:74
+Backend,GET,/api/v1/packs/healthcare_sop/topics,list_topics,backend/packs/healthcare_sop/__init__.py:68
+Backend,POST,/api/v1/packs/industrial_field_ops/approve,approve,backend/packs/industrial_field_ops/__init__.py:173
+Backend,GET,/api/v1/packs/industrial_field_ops/dashboard,dashboard,backend/packs/industrial_field_ops/__init__.py:136
+Backend,POST,/api/v1/packs/industrial_field_ops/draft,draft,backend/packs/industrial_field_ops/__init__.py:141
+Backend,POST,/api/v1/packs/industrial_field_ops/event,log_event,backend/packs/industrial_field_ops/__init__.py:83
+Backend,GET,/api/v1/packs/industrial_field_ops/machines,machines,backend/packs/industrial_field_ops/__init__.py:203
+Backend,POST,/api/v1/packs/industrial_field_ops/machines/resolve,machines_resolve,backend/packs/industrial_field_ops/__init__.py:212
+Backend,GET,/api/v1/packs/industrial_field_ops/page/{uid}/{page},page_image,backend/packs/industrial_field_ops/__init__.py:129
+Backend,POST,/api/v1/packs/industrial_field_ops/reset,reset,backend/packs/industrial_field_ops/__init__.py:189
+Backend,GET,/api/v1/packs/industrial_field_ops/summary,get_summary,backend/packs/industrial_field_ops/__init__.py:125
+Backend,GET,/api/v1/packs/qsr_opening/board,board,backend/packs/qsr_opening/__init__.py:536
+Backend,GET,/api/v1/packs/qsr_opening/board.csv,board_csv,backend/packs/qsr_opening/__init__.py:541
+Backend,GET,/api/v1/packs/qsr_opening/managers,managers,backend/packs/qsr_opening/__init__.py:271
+Backend,GET,/api/v1/packs/qsr_opening/manual/documents,manual_documents,backend/packs/qsr_opening/__init__.py:307
+Backend,POST,/api/v1/packs/qsr_opening/manual/documents,upload_manual,backend/packs/qsr_opening/__init__.py:312
+Backend,GET,/api/v1/packs/qsr_opening/openings,list_openings,backend/packs/qsr_opening/__init__.py:359
+Backend,POST,/api/v1/packs/qsr_opening/openings,start,backend/packs/qsr_opening/__init__.py:322
+Backend,GET,/api/v1/packs/qsr_opening/openings/{opening_id},get_opening,backend/packs/qsr_opening/__init__.py:376
+Backend,GET,/api/v1/packs/qsr_opening/openings/{opening_id}/evidence/{digest},evidence,backend/packs/qsr_opening/__init__.py:484
+Backend,GET,/api/v1/packs/qsr_opening/openings/{opening_id}/export,export,backend/packs/qsr_opening/__init__.py:494
+Backend,PUT,/api/v1/packs/qsr_opening/openings/{opening_id}/reviews/{station_id},review,backend/packs/qsr_opening/__init__.py:470
+Backend,PUT,/api/v1/packs/qsr_opening/openings/{opening_id}/stations/{station_id},capture,backend/packs/qsr_opening/__init__.py:387
+Backend,GET,/api/v1/packs/qsr_opening/openings/{opening_id}/stations/{station_id}/manual,manual,backend/packs/qsr_opening/__init__.py:442
+Backend,POST,/api/v1/packs/qsr_opening/openings/{opening_id}/submit,submit,backend/packs/qsr_opening/__init__.py:455
+Backend,GET,/api/v1/packs/qsr_opening/session,session,backend/packs/qsr_opening/__init__.py:218
+Backend,GET,/api/v1/packs/qsr_opening/standards,get_standards,backend/packs/qsr_opening/__init__.py:229
+Backend,PUT,/api/v1/packs/qsr_opening/standards,publish,backend/packs/qsr_opening/__init__.py:247
+Backend,PUT,/api/v1/packs/qsr_opening/standards/campaign,switch_campaign,backend/packs/qsr_opening/__init__.py:253
+Backend,GET,/api/v1/packs/qsr_opening/stores,list_stores,backend/packs/qsr_opening/__init__.py:263
+Backend,PUT,/api/v1/packs/qsr_opening/stores/{store_id},save_store,backend/packs/qsr_opening/__init__.py:279
+Backend,GET,/api/v1/packs/safety_simulator/assignments,assignments,backend/packs/safety_simulator/__init__.py:207
+Backend,POST,/api/v1/packs/safety_simulator/assignments,assign,backend/packs/safety_simulator/__init__.py:226
+Backend,DELETE,/api/v1/packs/safety_simulator/assignments/{assignment_id},cancel,backend/packs/safety_simulator/__init__.py:267
+Backend,GET,/api/v1/packs/safety_simulator/assignments/{assignment_id},get_assignment,backend/packs/safety_simulator/__init__.py:258
+Backend,PUT,/api/v1/packs/safety_simulator/assignments/{assignment_id}/actions,act,backend/packs/safety_simulator/__init__.py:293
+Backend,GET,/api/v1/packs/safety_simulator/assignments/{assignment_id}/export,export,backend/packs/safety_simulator/__init__.py:352
+Backend,POST,/api/v1/packs/safety_simulator/assignments/{assignment_id}/hint,hint,backend/packs/safety_simulator/__init__.py:325
+Backend,PUT,/api/v1/packs/safety_simulator/assignments/{assignment_id}/review,review,backend/packs/safety_simulator/__init__.py:336
+Backend,POST,/api/v1/packs/safety_simulator/assignments/{assignment_id}/start,start,backend/packs/safety_simulator/__init__.py:286
+Backend,GET,/api/v1/packs/safety_simulator/rooms,list_rooms,backend/packs/safety_simulator/__init__.py:174
+Backend,GET,/api/v1/packs/safety_simulator/rooms/{room_id},get_room,backend/packs/safety_simulator/__init__.py:179
+Backend,GET,/api/v1/packs/safety_simulator/rooms/{room_id}/files/{path:path},room_file,backend/packs/safety_simulator/__init__.py:188
+Backend,GET,/api/v1/packs/safety_simulator/session,session,backend/packs/safety_simulator/__init__.py:169
+Backend,GET,/api/v1/packs/safety_simulator/trainees,trainees,backend/packs/safety_simulator/__init__.py:198
+Backend,GET,/api/v1/packs/warehouse_qc/dashboard,dashboard,backend/packs/warehouse_qc/__init__.py:108
+Backend,GET,/api/v1/packs/warehouse_qc/lots,list_lots,backend/packs/warehouse_qc/__init__.py:112
+Backend,POST,/api/v1/packs/warehouse_qc/lots/{lot_id}/release,release_lot,backend/packs/warehouse_qc/__init__.py:123
+Backend,GET,/api/v1/packs/warehouse_qc/summary,get_summary,backend/packs/warehouse_qc/__init__.py:118
+Backend,POST,/api/v1/scan,v1_scan,backend/api_v1.py:427
+Backend,POST,/api/v1/search,v1_search,backend/api_v1.py:344
+Backend,POST,/api/vision/chat,vision_chat,backend/vision.py:156
+Backend,POST,/api/vision/describe,vision_describe,backend/vision.py:129
+Backend,GET,/api/vision/status,vision_status,backend/vision.py:109
+Backend,GET,/api/weather,weather,backend/assistant.py:251
+Backend,GET,/api/workflows,wf_list,backend/workflows.py:129
+Backend,POST,/api/workflows/generate,wf_generate,backend/workflows.py:96
+Backend,GET,/api/workflows/{wid},wf_get,backend/workflows.py:134
+Backend,GET,/cold-chain,cold_chain_page,backend/app.py:619
+Backend,GET,/cold-chain/admin,cold_chain_page,backend/app.py:621
+Backend,GET,/cold-chain/capture,cold_chain_page,backend/app.py:620
+Backend,GET,/cold-chain/{asset},cold_chain_script,backend/app.py:626
+Backend,GET,/expert,expert_page,backend/expert.py:145
+Backend,GET,/healthz,healthz,backend/core/kernel/app_factory.py:33
+Backend,GET,/hud,hud_page,backend/api_v1.py:599
+Backend,DELETE,/mcp,mcp_delete,backend/mcp_server.py:216
+Backend,GET,/mcp,mcp_get,backend/mcp_server.py:212
+Backend,POST,/mcp,mcp,backend/mcp_server.py:186
+Backend,GET,/product-library,library_screen,backend/core/admin/product_access.py:26
+Backend,GET,/qsr-opening,qsr_opening_page,backend/app.py:599
+Backend,GET,/qsr-opening/{asset:path},qsr_opening_asset,backend/app.py:607
+Backend,GET,/rag/figures/{pos}/{file},rag_figure,backend/app.py:338
+Backend,GET,/rag/index.json,rag_index,backend/app.py:293
+Backend,GET,/rag/pages/{name},rag_page,backend/app.py:347
+Backend,GET,/safety-simulator,safety_simulator_page,backend/app.py:634
+Backend,GET,/safety-simulator/glasses,safety_simulator_glasses,backend/app.py:639
+Backend,GET,/safety-simulator/{asset:path},safety_simulator_asset,backend/app.py:648
+Backend,GET,/theme/{name},ui_asset,backend/app.py:211
+Backend,GET,/upload,upload_page,backend/app.py:221
+Backend,GET,/workspace,workspace,backend/workflows.py:356
+Backend alias prefix,AS REGISTERED,/api/machines,/api/v1/packs/industrial_field_ops/machines,backend/packs/industrial_field_ops/manifest.json
+Backend alias prefix,AS REGISTERED,/api/procops,/api/v1/packs/industrial_field_ops,backend/packs/industrial_field_ops/manifest.json
+Backend alias prefix,AS REGISTERED,/healthcare,/api/v1/packs/healthcare_sop/dashboard,backend/packs/healthcare_sop/manifest.json
+Backend alias prefix,AS REGISTERED,/procops,/api/v1/packs/industrial_field_ops/dashboard,backend/packs/industrial_field_ops/manifest.json
+Backend alias prefix,AS REGISTERED,/warehouse,/api/v1/packs/warehouse_qc/dashboard,backend/packs/warehouse_qc/manifest.json
+FastAPI default,GET,/docs,Framework documentation,backend/app.py
+FastAPI default,GET,/docs/oauth2-redirect,Framework documentation,backend/app.py
+FastAPI default,GET,/openapi.json,Framework documentation,backend/app.py
+FastAPI default,GET,/redoc,Framework documentation,backend/app.py
+Static fallback,GET/HEAD,/{path},Built client assets when present,backend/app.py
+Vercel rewrite,AS REQUESTED,/admin,https://vr-rag-backend.onrender.com/admin,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/admin,https://vr-rag-backend.onrender.com/admin,vercel.json
+Vercel rewrite,AS REQUESTED,/api/:path*,https://vr-rag-backend.onrender.com/api/:path*,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/api/:path*,https://vr-rag-backend.onrender.com/api/:path*,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain,https://vr-rag-backend.onrender.com/cold-chain,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain,https://vr-rag-backend.onrender.com/cold-chain,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/admin,https://vr-rag-backend.onrender.com/cold-chain/admin,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/admin,https://vr-rag-backend.onrender.com/cold-chain/admin,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/app.js,https://vr-rag-backend.onrender.com/cold-chain/app.js,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/app.js,https://vr-rag-backend.onrender.com/cold-chain/app.js,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/capture,https://vr-rag-backend.onrender.com/cold-chain/capture,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/capture,https://vr-rag-backend.onrender.com/cold-chain/capture,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/companion.js,https://vr-rag-backend.onrender.com/cold-chain/companion.js,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/companion.js,https://vr-rag-backend.onrender.com/cold-chain/companion.js,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/offline.js,https://vr-rag-backend.onrender.com/cold-chain/offline.js,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/offline.js,https://vr-rag-backend.onrender.com/cold-chain/offline.js,vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/sw.js,https://vr-rag-backend.onrender.com/cold-chain/sw.js,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/cold-chain/sw.js,https://vr-rag-backend.onrender.com/cold-chain/sw.js,vercel.json
+Vercel rewrite,AS REQUESTED,/expert,https://vr-rag-backend.onrender.com/expert,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/expert,https://vr-rag-backend.onrender.com/expert,vercel.json
+Vercel rewrite,AS REQUESTED,/healthcare,https://vr-rag-backend.onrender.com/healthcare,vercel.json
+Vercel rewrite,AS REQUESTED,/mcp,https://vr-rag-backend.onrender.com/mcp,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/mcp,https://vr-rag-backend.onrender.com/mcp,vercel.json
+Vercel rewrite,AS REQUESTED,/procops,https://vr-rag-backend.onrender.com/procops,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/procops,https://vr-rag-backend.onrender.com/procops,vercel.json
+Vercel rewrite,AS REQUESTED,/product-library,https://vr-rag-backend.onrender.com/product-library,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/product-library,https://vr-rag-backend.onrender.com/product-library,vercel.json
+Vercel rewrite,AS REQUESTED,/qsr-opening,https://vr-rag-backend.onrender.com/qsr-opening,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/qsr-opening,https://vr-rag-backend.onrender.com/qsr-opening,vercel.json
+Vercel rewrite,AS REQUESTED,/qsr-opening/:path*,https://vr-rag-backend.onrender.com/qsr-opening/:path*,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/qsr-opening/:path*,https://vr-rag-backend.onrender.com/qsr-opening/:path*,vercel.json
+Vercel rewrite,AS REQUESTED,/rag/:path*,https://vr-rag-backend.onrender.com/rag/:path*,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/rag/:path*,https://vr-rag-backend.onrender.com/rag/:path*,vercel.json
+Vercel rewrite,AS REQUESTED,/safety-simulator,https://vr-rag-backend.onrender.com/safety-simulator,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/safety-simulator,https://vr-rag-backend.onrender.com/safety-simulator,vercel.json
+Vercel rewrite,AS REQUESTED,/safety-simulator/:path*,https://vr-rag-backend.onrender.com/safety-simulator/:path*,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/safety-simulator/:path*,https://vr-rag-backend.onrender.com/safety-simulator/:path*,vercel.json
+Vercel rewrite,AS REQUESTED,/theme/:path*,https://vr-rag-backend.onrender.com/theme/:path*,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/theme/:path*,https://vr-rag-backend.onrender.com/theme/:path*,vercel.json
+Vercel rewrite,AS REQUESTED,/upload,https://vr-rag-backend.onrender.com/upload,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/upload,https://vr-rag-backend.onrender.com/upload,vercel.json
+Vercel rewrite,AS REQUESTED,/warehouse,https://vr-rag-backend.onrender.com/warehouse,vercel.json
+Vercel rewrite,AS REQUESTED,/workspace,https://vr-rag-backend.onrender.com/workspace,glasses_app/vercel.json
+Vercel rewrite,AS REQUESTED,/workspace,https://vr-rag-backend.onrender.com/workspace,vercel.json

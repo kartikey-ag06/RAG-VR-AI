@@ -56,6 +56,7 @@ def test_sector_routes_match_in_both_vercel_project_roots():
         "/cold-chain", "/cold-chain/capture", "/cold-chain/admin",
         "/cold-chain/app.js", "/cold-chain/offline.js", "/cold-chain/sw.js", "/cold-chain/companion.js",
         "/safety-simulator", "/safety-simulator/:path*",
+        "/product-library",
     }
     for project in (ROOT, ROOT / "glasses_app"):
         config = json.loads((project / "vercel.json").read_text(encoding="utf-8"))

@@ -42,6 +42,23 @@ def test_wrong_tampered_and_revoked_keys_fail(store):
     assert keys.list()[0]["revoked"]
 
 
+def test_verification_cannot_overwrite_concurrent_revocation(store, monkeypatch):
+    kv, tenants, keys = store
+    record, secret = keys.create("receiving device", ["knowledge:read"])
+    other_worker = ApiKeys(kv, tenants)
+    compare_put = kv.kv_compare_put
+
+    def revoke_before_activity_write(kind, key_id, previous, updated):
+        if updated.get("last_used") and not updated.get("revoked"):
+            assert other_worker.revoke(key_id)
+        return compare_put(kind, key_id, previous, updated)
+
+    monkeypatch.setattr(kv, "kv_compare_put", revoke_before_activity_write)
+    assert keys.verify(secret) is None
+    assert kv.kv_get("apikey", record["id"])["revoked"]
+    assert keys.verify(secret) is None
+
+
 def test_key_validation_and_tenants(store):
     _, tenants, keys = store
     with pytest.raises(ValueError, match="unknown scope"):

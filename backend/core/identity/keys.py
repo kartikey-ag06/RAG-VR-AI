@@ -108,19 +108,25 @@ class ApiKeys:
         now = time.time()
         if not rec.get("last_used") or now - rec["last_used"] > LAST_USED_EVERY:
             with self._lock:
-                rec = dict(rec, last_used=now)
-                self.kv.kv_put("apikey", rec["id"], rec)
+                updated = dict(rec, last_used=now)
+                if self.kv.kv_compare_put("apikey", rec["id"], rec, updated):
+                    return updated
+                current = self.kv.kv_get("apikey", rec["id"])
+                if not current or current.get("revoked"):
+                    return None
+                return current
         return rec
 
     def list(self, tenant_id: Optional[str] = None) -> list:
         return [self.public(r) for r in self.kv.kv_list("apikey") if tenant_id in (None, r.get("tenant_id"))]
 
     def revoke(self, key_id: str) -> bool:
-        rec = self.kv.kv_get("apikey", key_id)
-        if not rec or rec.get("revoked"):
-            return False
-        self.kv.kv_put("apikey", key_id, dict(rec, revoked=time.time()))
-        return True
+        while True:
+            rec = self.kv.kv_get("apikey", key_id)
+            if not rec or rec.get("revoked"):
+                return False
+            if self.kv.kv_compare_put("apikey", key_id, rec, dict(rec, revoked=time.time())):
+                return True
 
     @staticmethod
     def public(rec: dict) -> dict:

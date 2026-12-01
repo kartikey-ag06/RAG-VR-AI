@@ -64,13 +64,6 @@ class _Llm:
     def __init__(self, ctx: "ModuleContext"):
         self.ctx = ctx
 
-    def read_image(self, request, image, instructions):
-        self.ctx.require(request, "ai:vision")
-        model = self.ctx.kernel.config.get("ai.vision_model", _tenant_of(request), self.ctx.module_id)
-        if not model:
-            raise PolicyDenied("Configure a vision model for this product", 503)
-        return self.ctx.kernel.ai.vision(image, system=instructions, user="Read the attached label.", model=model)[0]
-
     def _messages(self, prompt: str, variables: dict) -> list:
         vars_ = {k: str(v) for k, v in (variables or {}).items()}
         # only {name} placeholders that were passed are filled; JSON examples like {"a": 1} in a prompt stay as they are
