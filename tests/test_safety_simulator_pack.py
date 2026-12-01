@@ -72,7 +72,7 @@ def start(o, item):
 # ---------------------------------------------------------------- the whole flow
 def test_trainer_assigns_a_room_and_the_trainee_practises_it(org):
     o = org
-    assert "VR Safety Simulator" in call("GET", "/safety-simulator").text
+    assert "Safety Simulator" in call("GET", "/safety-simulator").text
     rooms = {r["id"]: r for r in call("GET", API + "/rooms", o["trainer"])["rooms"]}
     assert {LOTO, "forklift-pre-use-check"} <= set(rooms) and rooms[LOTO]["steps"] == len(LOTO_STEPS)
     call("GET", API + "/rooms", o["trainee"], expected=403)              # trainees do not browse rooms
@@ -192,7 +192,7 @@ def test_exam_mode_hides_the_instructions(org):
 
 def test_time_limit(org, monkeypatch):
     o = org
-    item, item2 = start(o, assign(o)), start(o, assign(o))
+    item, item2 = start(o, assign(o)), start(o, assign(o, room_id="forklift-pre-use-check"))   # 600 s / 480 s
     real = pack().clock
     monkeypatch.setattr(pack(), "clock", lambda: real() + timedelta(seconds=601))   # LOTO room: 600 s
     late = act(o, item, LOTO_STEPS[0])
@@ -237,6 +237,9 @@ def test_player_and_three_js_are_served_but_nothing_else():
         r = client.get(path)
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript"), path
     assert "max-age" in client.get("/safety-simulator/vendor/three/build/three.module.js").headers["cache-control"]
+    font = client.get("/safety-simulator/vendor/fonts/barlow-latin-400-normal.woff2")
+    assert font.status_code == 200 and font.headers["content-type"] == "font/woff2" and "max-age" in font.headers["cache-control"]
+    assert client.get("/safety-simulator/vendor/fonts/OFL.txt").status_code == 404
     for path in ("/safety-simulator/vendor/three/LICENSE", "/safety-simulator/../app.py",
                  "/safety-simulator/%2e%2e/%2e%2e/app.py", "/safety-simulator/rooms/loto-conveyor/room.json",
                  "/safety-simulator/missing.js"):
@@ -277,3 +280,54 @@ def test_room_model_files_need_a_key_of_that_client(org):
         for f in sorted(folder.rglob("*"), reverse=True):
             f.unlink() if f.is_file() else f.rmdir()
         folder.rmdir()
+
+
+# ---------------------------------------------------------------- one person, one key; one open attempt per room
+def test_trainees_with_the_same_name_can_be_told_apart(org):
+    o = org
+    call("POST", "/api/core/keys", o["admin"], {"tenant_id": o["tenant"], "name": "Asha", "scopes": ["safety_simulator:practice"]})
+    people = call("GET", API + "/trainees", o["trainer"])["trainees"]
+    ashas = [t for t in people if t["name"] == "Asha"]
+    assert len(ashas) == 2 and len({t["id"] for t in ashas}) == 2      # two keys, not one key listed twice
+    assert all(t["created"] for t in ashas) and ashas[0]["created"] <= ashas[1]["created"]
+    assert [t["name"] for t in people] == sorted(t["name"] for t in people)
+
+
+def test_a_room_cannot_be_open_twice_for_the_same_trainee(org):
+    o = org
+    first = assign(o)
+    refused = assign(o, expected=409)
+    assert "Asha already has this room open" in refused["error"]
+    assign(o, room_id="forklift-pre-use-check")                         # another room is fine
+    assign(o, trainee_id=None, expected=409)
+    item = start(o, first)                                              # finish it, then it can be assigned again
+    for target in LOTO_STEPS:
+        item = act(o, item, target)
+    assert item["completed_at"]
+    again = assign(o)
+    assert again["id"] != first["id"]
+
+
+def test_trainer_cancels_an_assignment_that_has_not_started(org):
+    o = org
+    item = assign(o)
+    path = f'{API}/assignments/{item["id"]}'
+    call("DELETE", path + "?revision=0", o["trainee"], expected=403)      # trainees cannot cancel
+    call("DELETE", path + "?revision=7", o["trainer"], expected=409)     # stale revision
+    cancelled = call("DELETE", path + f'?revision={item["revision"]}', o["trainer"])
+    assert cancelled["cancelled_at"] and cancelled["cancelled_by"]["name"] == "Trainer"
+    assert call("DELETE", path + "?revision=0", o["trainer"])["cancelled_at"] == cancelled["cancelled_at"]   # repeat: same
+    # the trainee no longer sees it and cannot start it; the trainer still sees it, marked
+    assert call("GET", API + "/assignments", o["trainee"])["assignments"] == []
+    assert call("GET", path, o["trainee"], expected=410)["error"] == "Your trainer cancelled this assignment"
+    call("POST", path + "/start", o["trainee"], {"revision": cancelled["revision"]}, expected=410)
+    listed = call("GET", API + "/assignments", o["trainer"])["assignments"]
+    assert [a["cancelled_at"] for a in listed] == [cancelled["cancelled_at"]]
+    assign(o)                                                            # the room can be assigned again
+
+
+def test_a_started_assignment_cannot_be_cancelled(org):
+    o = org
+    item = start(o, assign(o))
+    r = call("DELETE", f'{API}/assignments/{item["id"]}?revision={item["revision"]}', o["trainer"], expected=409)
+    assert "already started" in r["error"]
