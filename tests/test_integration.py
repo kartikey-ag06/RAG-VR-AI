@@ -301,7 +301,10 @@ def test_packs_endpoint_lists_everything(protected):
 
 def test_admin_page_has_pack_and_settings_sections():
     html = client.get("/admin").text
-    assert "Packs &amp; capabilities" in html and 'id="config"' in html and "/api/core/packs" in html
+    assert "<h2>Use cases &amp; AI capabilities</h2>" in html
+    assert 'id="tenant"' in html
+    assert 'id="config"' in html
+    assert "/api/core/packs" in html
 
 
 # ---------------------------------------------------------------- boundaries (ADR 0001 / 0006)
