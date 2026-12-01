@@ -41,13 +41,22 @@ A companion host can open `/cold-chain/capture` in a WebView and provide `window
 
 ## VR Safety Simulator
 
-Training rooms are built by our team for each client: `backend/packs/safety_simulator/rooms/<room-id>/room.json`
-(3D objects, ordered steps, scoring; format and checks in `rooms.py`, `tests/test_safety_rooms.py`). A room lists the
-client organisations that may use it, or `["*"]` for demo rooms.
+Training rooms are built by our team for each client: one `room.json` per room in
+`backend/packs/safety_simulator/rooms/<room-id>/` (3D objects, ordered steps, scoring). A room lists the client
+organisations that may use it, or `["*"]` for demo rooms. **How to build one:** [rooms/README.md](safety_simulator/rooms/README.md)
+(template, check command, field reference, checklist).
 
 1. Select the organisation in Admin Centre, enable VR Safety Simulator under Packs, and create a trainer key and one practice key per trainee.
-2. The trainer picks one of the organisation's rooms and assigns it to a trainee. The assignment keeps a frozen copy of that room version.
+2. The trainer opens `/safety-simulator`, picks one of the organisation's rooms (Preview in 3D) and assigns it to a trainee. The assignment keeps a frozen copy of that room version.
 3. The trainee starts the room and selects objects in the order the procedure requires. Each wrong selection costs the room's penalty and shows feedback; hints are free but counted. The server keeps the score and the time limit.
 4. The trainer reviews the finished scorecard (pass mark, mistakes, hints, time), records a readiness decision and exports the JSON record.
+
+Devices (same rooms, same scoring, the answer key stays on the server):
+
+| Device | Open | How the trainee selects |
+| --- | --- | --- |
+| VR headset (Quest, WebXR) | `/safety-simulator` → Enter VR | point + trigger, or pinch; left stick walks, right stick turns |
+| Desktop / laptop | `/safety-simulator` | drag to look, WASD to walk, click; or "Select an object from a list instead" |
+| Meta Ray-Ban Display | the glasses sign-in link shown when a practice key is created (`/safety-simulator/glasses#key=…`) | D-pad / Neural Band through a list of the room's objects; optional Meta AI voice |
 
 The scorecard records simulation readiness for supervisor review, not a competence certificate.

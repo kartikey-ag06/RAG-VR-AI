@@ -148,6 +148,9 @@ class Room(Strict):
         objects = {o.id: o for o in self.scene.objects}
         if len(objects) != len(self.scene.objects):
             raise ValueError("object ids must be unique")
+        labels = [o.label.lower() for o in self.scene.objects if o.interactive]
+        if len(set(labels)) != len(labels):            # the glasses list and voice choose objects by name
+            raise ValueError("labels of interactive objects must be unique")
         if len({s.id for s in self.steps}) != len(self.steps):
             raise ValueError("step ids must be unique")
         for s in self.steps:
@@ -225,3 +228,29 @@ def load_rooms(root: Path = ROOMS_DIR) -> dict[str, Room]:
 def catalog(rooms: dict[str, Room], tenant_id: str) -> list[dict]:
     """Rooms one client may use, for the trainer's room picker."""
     return [r.summary() for r in sorted(rooms.values(), key=lambda r: r.title) if r.open_to(tenant_id)]
+
+
+def _check(argv: list[str]) -> int:
+    """Check rooms before a restart:  python backend/packs/safety_simulator/rooms.py [room folder ...]
+    With no folder: every room (what the server will load). A folder may be a draft (e.g. rooms/_template)."""
+    try:
+        if argv:
+            rooms = {}
+            for a in argv:
+                r = load_room(Path(a).resolve())
+                rooms[r.id] = r
+        else:
+            rooms = load_rooms()
+    except RoomError as exc:
+        print(f"FAILED\n{exc}")
+        return 1
+    for r in rooms.values():
+        who = "all clients (demo)" if r.clients == ["*"] else ", ".join(r.clients)
+        limit = f"{r.scoring.time_limit_s // 60} min" if r.scoring.time_limit_s else "no time limit"
+        print(f"OK  {r.id}  v{r.version}  rev {r.revision}  {len(r.steps)} steps  {r.scoring.mode}  {limit}  -> {who}")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(_check(sys.argv[1:]))

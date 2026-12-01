@@ -147,3 +147,34 @@ def test_broken_json(tmp_path):
     (d / "room.json").write_text("{ not json", "utf-8")
     with pytest.raises(RoomError, match="room.json"):
         load_room(d)
+
+
+def test_interactive_object_labels_are_unique(tmp_path):
+    # the glasses list and voice choose objects by name: two "Stop button"s could not be told apart
+    refused(tmp_path, edit(**{"scene__objects__2__label": "stop BUTTON"}), "labels of interactive objects must be unique")
+    room = edit(**{"scene__objects__0__label": "Stop button"})      # a non-interactive part may share a name
+    assert load_room(write(tmp_path / "ok", room)).id == "test-room"
+
+
+# ---------------------------------------------------------------- the room builder's tools (rooms/README.md)
+TEMPLATE = ROOMS_DIR / "_template" / "room.json"
+
+
+def test_template_is_a_valid_room_once_copied_and_is_never_shown_to_clients(tmp_path):
+    room = json.loads(TEMPLATE.read_text("utf-8"))
+    loaded = load_room(write(tmp_path, room))                  # step 1 of the guide: copy to rooms/<id>/
+    assert loaded.id == "my-new-room" and loaded.clients == ["client-org-id"]
+    assert "_template" not in load_rooms() and "my-new-room" not in load_rooms()
+
+
+def test_check_command(tmp_path, capsys):
+    from packs.safety_simulator.rooms import _check
+    assert _check([]) == 0
+    out = capsys.readouterr().out
+    assert "OK  loto-conveyor" in out and "all clients (demo)" in out
+    good = write(tmp_path, json.loads(TEMPLATE.read_text("utf-8")))
+    assert _check([str(good)]) == 0 and "-> client-org-id" in capsys.readouterr().out
+    bad = write(tmp_path / "b", edit(**{"steps__0__target": "sigh"}))
+    assert _check([str(bad)]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("FAILED") and "targets unknown object 'sigh'" in out

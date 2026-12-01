@@ -1,0 +1,38 @@
+{
+  "id": "my-new-room",
+  "version": "0.1.0",
+  "title": "Valve isolation before maintenance",
+  "description": "Starter room. Copy this folder, rename it to the room id, then edit. See rooms/README.md.",
+  "clients": ["client-org-id"],
+  "scene": {
+    "environment": { "size": [8, 3.2, 7], "floor": "#3b4148", "walls": "#e6e8eb", "light": 1.0 },
+    "spawn": { "position": [0, 1.6, 2.5], "look_at": [0, 1.1, 0] },
+    "objects": [
+      { "id": "work_order", "label": "Work order", "shape": "panel", "position": [-1.6, 1.4, -1.5],
+        "size": [0.6, 0.45, 0.02], "color": "#fafafa",
+        "text": "WORK ORDER\nReplace the seal on pump P-2.\nIsolate valve V-1 first." },
+      { "id": "pump", "label": "Pump P-2", "shape": "box", "position": [0.4, 0.5, -1.5],
+        "size": [1.0, 1.0, 0.8], "color": "#1565c0", "interactive": false },
+      { "id": "valve", "label": "Valve V-1", "shape": "cylinder", "position": [-0.5, 1.0, -1.5],
+        "size": [0.25, 0.12, 0.25], "color": "#c62828", "rotation_y": 0 },
+      { "id": "tag_board", "label": "Tag board", "shape": "box", "position": [1.8, 1.3, -1.5],
+        "size": [0.5, 0.6, 0.05], "color": "#ffd54f" }
+    ]
+  },
+  "steps": [
+    { "id": "read_order", "label": "Read the work order", "target": "work_order",
+      "instruction": "Read the work order before you touch anything.",
+      "hint": "It is the white sheet on the left.",
+      "on_wrong": "Read the work order first - you need to know the job.",
+      "on_right": "Good. The job needs valve V-1 isolated." },
+    { "id": "close_valve", "label": "Close valve V-1", "target": "valve",
+      "instruction": "Isolate the pump.",
+      "hint": "The red hand wheel on the pipe.",
+      "on_wrong": "The pump is still connected to the line. Close valve V-1 first." },
+    { "id": "tag", "label": "Hang the tag", "target": "tag_board",
+      "instruction": "Show others the valve is isolated.",
+      "on_wrong": "Hang a tag so nobody opens the valve while you work.",
+      "on_right": "Valve isolated and tagged. You may start the repair." }
+  ],
+  "scoring": { "start": 100, "penalty": 10, "pass_mark": 80, "time_limit_s": 300, "mode": "guided" }
+}
