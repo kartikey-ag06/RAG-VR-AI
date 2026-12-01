@@ -8,6 +8,11 @@ push to main -> GitHub Actions: tests -> docker build -> ghcr.io/kartikey-ag06/r
 internet -> Azure NSG (80, 443) -> nginx on the host (TLS, certbot) -> 127.0.0.1:8080 -> container :8765
 ```
 
+> **The current test VM is already set up** (by the earlier `testing-Azure` pipeline): its app folder is
+> `/home/azureuser/app`, with a hand-written `docker-compose.yml` and `.env`, and the deploy uses it by default.
+> The steps below are for a **new** VM. On a new VM with the `deploy` user and `/opt/app`, set the repository
+> variable `APP_DIR` = `/opt/app` (Settings -> Secrets and variables -> Actions -> Variables) and `VM_USER` = `deploy`.
+
 Files in the repo: `Dockerfile`, `docker-compose.yml`, `nginx.conf`, `.github/workflows/deploy.yaml`,
 `deploy/.env.example`, `backend/migrate.py`.
 
@@ -132,7 +137,7 @@ sudo -u deploy nano /opt/app/.env        # fill in the values, see step 11
 ls -l /opt/app                           # .env must show -rw------- deploy deploy
 ```
 
-The deploy job overwrites `IMAGE_TAG` and, when the matching GitHub secret is set, `DATABASE_URL`,
+The deploy folder is the repository variable `APP_DIR` (default `/home/azureuser/app`). The deploy job overwrites `IMAGE`, `IMAGE_TAG` and, when the matching GitHub secret is set, `DATABASE_URL`,
 `DATABASE_URL_DIRECT`, `GROQ_API_KEY`, `ADMIN_TOKEN`, `MCP_TOKEN` and `PUBLIC_URL`. Everything else in `.env`
 (optional AI providers, TURN, limits) is only ever edited here.
 
