@@ -501,26 +501,38 @@ function showOrder(order) {
 }
 
 const verdictLabels = { PASS: "PASS", QUARANTINE: "QUARANTINE", RETRY_WIPE_OR_VOICE: "RETRY" };
+const auditEventLabels = {
+  inspection_synced: "OFFLINE SYNC", inspection_recorded: "INSPECTION",
+  inspection_retry: "RETRY", logger_reading_attached: "LOGGER READING", qa_disposition: "QA REVIEW",
+};
 
 function auditRecords(order) {
   const rows = [];
   for (const pallet of Object.values(order.pallets)) {
+    const seen = new Set();
+    for (const event of pallet.audit_events || []) {
+      rows.push({ ...event, id: event.capture_id || event.event_id, pallet,
+        captured_at: event.captured_at || event.event_at, source: event.evidence_source,
+        clause: event.sop_clause, destination: event.verification?.destination });
+      if (event.capture_id) seen.add(event.capture_id);
+    }
     const inspection = pallet.inspection;
     const receipts = pallet.queue_receipts || {};
     for (const [id, record] of Object.entries(receipts)) {
+      if (seen.has(id)) continue;
       const terminal = id === inspection?.id ? inspection : null;
       rows.push({ ...record, id, pallet, lot: record.lot || terminal?.lot,
         source: record.evidence_source || terminal?.evidence_source,
         verdict: record.verification.verdict, clause: record.verification.cited_sop_clause,
         destination: record.verification.destination });
     }
-    if (inspection && !receipts[inspection.id]) {
+    if (inspection && !receipts[inspection.id] && !seen.has(inspection.id)) {
       rows.push({ ...inspection, pallet, source: inspection.evidence_source, captured_at: inspection.at,
         verdict: inspection.verification?.verdict || (inspection.hold_reasons.length ? "QUARANTINE" : "PASS"),
         clause: inspection.verification?.cited_sop_clause, destination: inspection.verification?.destination });
     }
     const retry = pallet.last_retry;
-    if (retry && !receipts[retry.id]) {
+    if (retry && !receipts[retry.id] && !seen.has(retry.id)) {
       rows.push({ ...retry, pallet, captured_at: retry.at, verdict: retry.verification.verdict,
         clause: retry.verification.cited_sop_clause });
     }
@@ -557,7 +569,9 @@ function attachAuditLog(initial, section, pallets) {
   const palletId = input("search", "", false);
   const verdict = element("select");
   verdict.add(new Option("All verdicts", ""));
-  for (const [key, label] of Object.entries(verdictLabels)) verdict.add(new Option(label, key));
+  for (const [key, label] of [...Object.entries(verdictLabels), ...Object.entries(auditEventLabels)]) {
+    verdict.add(new Option(label, key));
+  }
   const list = element("div");
   const update = element("p", undefined, "muted");
   const filter = section.querySelector('input[type="search"]').parentElement;
@@ -576,22 +590,27 @@ function attachAuditLog(initial, section, pallets) {
       imageURLs.delete(img.src);
     }
     const query = palletId.value.trim().toUpperCase();
-    const records = auditRecords(order).filter((row) => (!verdict.value || verdict.value === row.verdict)
+    const records = auditRecords(order).filter((row) => (!verdict.value || verdict.value === row.verdict
+      || verdict.value === row.event_type)
       && (!query || row.pallet.id.includes(query) || row.pallet.sku.includes(query)));
     list.replaceChildren();
     if (!records.length) list.append(element("p", "No captures match these filters."));
     for (const record of records) {
       const card = element("article", undefined, "stack");
       const heading = element("div", undefined, "summary");
+      const label = verdictLabels[record.verdict] || auditEventLabels[record.event_type] || "EVENT";
       heading.append(element("h3", record.pallet.id + " · " + record.pallet.sku),
-        element("strong", verdictLabels[record.verdict], "pill verdict-" + record.verdict));
+        element("strong", label, "pill verdict-" + (record.verdict || "EVENT")));
       const captured = new Date(record.captured_at);
-      card.append(heading, element("p", "Captured " + captured.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
-        + (record.source ? " · " + captureSource(record.source) : "") +
-        (record.lot ? " · Lot " + record.lot : ""), "wrap"));
+      card.append(heading, element("p", (record.event_type === "qa_disposition" ? "Reviewed " : "Captured ")
+        + captured.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC")
+        + (record.source ? " · " + captureSource(record.source) : "")
+        + (record.actor_id ? " · operator " + record.actor_id : "")
+        + (record.lot ? " · Lot " + record.lot : ""), "wrap"));
       if (record.clause || record.destination) card.append(element("p",
         [record.clause && "SOP " + record.clause, record.destination].filter(Boolean).join(" · "), "wrap"));
       for (const reason of record.verification?.reasons || record.hold_reasons || []) card.append(element("p", reason));
+      if (record.reason) card.append(element("p", record.reason));
       if (record.verdict === "QUARANTINE" && record.pallet.status === "hold") {
         card.append(button("Review " + record.pallet.id, () => review(order, record.pallet), true));
       }
@@ -925,6 +944,25 @@ function inspect(order, pallet) {
   let confirmedVoice = saved.confirmed_voice;
   let loggerDraft;
   const labelControls = { sku, lot_number: lot, expiry_date: expiry, temp_strip_state: indicator };
+  const applySuggestions = button("Apply vision suggestions", () => {
+    const result = capture?.result;
+    if (!result?.observations) throw new Error("Run label analysis before applying suggestions.");
+    const applied = [];
+    for (const [name, control] of Object.entries(labelControls)) {
+      const value = result.observations[name];
+      const confidence = result.field_confidence?.[name];
+      if (value && confidence != null && confidence < 1) {
+        control.value = value;
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+        applied.push(name.replaceAll("_", " "));
+      }
+    }
+    if (!applied.length) throw new Error("There are no vision suggestions to apply.");
+    confirmedVoice = undefined;
+    scanStatus.textContent = "Suggestions copied for " + applied.join(", ")
+      + ". Verify each against the pallet label and strip before saving.";
+  });
+  applySuggestions.hidden = true;
   const barcodeFields = new Map();
   for (const [name, control] of Object.entries(labelControls)) {
     if (saved.frame_result?.field_confidence?.[name] === 1 && saved.frame_result.observations[name] === control.value) {
@@ -946,6 +984,9 @@ function inspect(order, pallet) {
       const result = await json(palletPath(order, pallet) + "/extract", "POST", { id: frame.id, jpeg: frame.jpeg });
       if (capture !== frame) return;
       frame.result = result;
+      const hasVisionSuggestion = Object.entries(result.observations || {}).some(([name, value]) =>
+        value && result.field_confidence?.[name] != null && result.field_confidence[name] < 1);
+      applySuggestions.hidden = !hasVisionSuggestion;
       if (!result.quality.accepted) {
         scanStatus.textContent = ({
           low_light: "Frame too dark. Open the camera and use the torch or improve lighting.",
@@ -1057,9 +1098,10 @@ function inspect(order, pallet) {
     }
     barcodeFields.clear();
     capture = { jpeg, id: crypto.randomUUID() };
+    applySuggestions.hidden = true;
     await analyze();
   } : null);
-  if (linked) form.append(scanStatus, button("Retry label analysis", analyze));
+  if (linked) form.append(scanStatus, applySuggestions, button("Retry label analysis", analyze));
   form.append(inputs, field("Notes (optional)", note));
   if (linked && sessionId) form.append(button("Record failed frame as retry", () => saveInspection(true)));
   if (linked && sessionId && voiceFallback && !localOnly()) {

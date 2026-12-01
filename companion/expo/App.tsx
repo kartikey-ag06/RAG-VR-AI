@@ -478,7 +478,9 @@ export default function App() {
             <TextInput style={s.input} placeholder="Lot number" value={lotNumber} editable={!busy} onChangeText={value => { setLotNumber(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />
             <TextInput style={s.input} placeholder="Expiry (YYYY-MM-DD)" value={expiryDate} editable={!busy} onChangeText={value => { setExpiryDate(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />
             {!!stripSuggestion && <Text style={s.help}>Image/voice suggestion: {stripSuggestion}{labelPhoto.read.field_confidence?.temp_strip_state != null
-              ? ` · ${Math.round(labelPhoto.read.field_confidence.temp_strip_state * 100)}% confidence` : ''}. Select the observed strip below to confirm.</Text>}
+              ? ' · ' + Math.round(labelPhoto.read.field_confidence.temp_strip_state * 100) + '% confidence' : ''}. Confirm only if it matches the physical strip.</Text>}
+            {!!stripSuggestion && <Button label={'Confirm observed strip: ' + stripSuggestion.replace('_', ' ')}
+              kind="outline" disabled={busy} onPress={() => setIndicator(stripSuggestion)} />}
             <Button label={confirmedFields ? 'Label fields confirmed' : 'Confirm SKU, lot and expiry'} kind={confirmedFields ? 'green' : 'outline'}
               disabled={busy || !sku.trim() || !lotNumber.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate.trim())}
               onPress={() => {
