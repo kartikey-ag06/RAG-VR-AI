@@ -624,6 +624,12 @@ def safety_simulator_page():
     return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / "dashboard.html", headers=NO_CACHE)
 
 
+@app.get("/safety-simulator/glasses")
+def safety_simulator_glasses():
+    """Step mode for Meta Ray-Ban Display glasses (600 x 600, no 3D). Declared before the asset route below."""
+    return FileResponse(BACKEND_DIR / "packs" / "safety_simulator" / "static" / "glasses.html", headers=NO_CACHE)
+
+
 SAFETY_STATIC = (BACKEND_DIR / "packs" / "safety_simulator" / "static").resolve()
 
 

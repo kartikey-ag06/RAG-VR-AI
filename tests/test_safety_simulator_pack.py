@@ -243,6 +243,17 @@ def test_player_and_three_js_are_served_but_nothing_else():
         assert client.get(path).status_code == 404, path
 
 
+def test_glasses_step_mode_page_is_served():
+    r = client.get("/safety-simulator/glasses")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert 'name="mrbd-web-app-capable"' in r.text and "/safety-simulator/glasses.js" in r.text
+    assert "no-store" in r.headers["cache-control"]
+    js = client.get("/safety-simulator/glasses.js")
+    assert js.status_code == 200 and "vrsim_choose_object" in js.text
+    assert "target" not in js.text.replace("e.target", "")   # the page never reads the answer key
+    assert client.get("/safety-simulator/glasses.html").status_code == 404
+
+
 def test_room_model_files_need_a_key_of_that_client(org):
     o = org
     rooms = pack().ROOMS
