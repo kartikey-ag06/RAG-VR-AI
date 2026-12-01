@@ -1,14 +1,19 @@
 {
   "id": "qsr_opening",
   "name": "QSR Franchise Opening Auditor",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "kind": "pack",
   "core": ">=1.2,<2.0",
   "default_on": false,
-  "description": "Phone opening checklist, evidence and HQ exception review for one pilot store per tenant",
+  "description": "Daily store opening audits by phone: live photos, deterministic checks, fix cues, HQ 9:00 red/amber/green board",
   "provides_scopes": [
     "qsr_opening:operate",
     "qsr_opening:review",
     "qsr_opening:publish"
+  ],
+  "requires_scopes": [
+    "knowledge:read",
+    "knowledge:write",
+    "ai:vision"
   ]
 }

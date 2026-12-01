@@ -2,48 +2,158 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>QSR Opening Audit · RAG-VR-AI</title>
+<meta name="theme-color" content="#f1f3f2">
+<link rel="icon" href="data:,">
+<link rel="preload" href="/qsr-opening/vendor/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<title>Opening Standards · RAG-VR-AI</title>
 <style>
-:root{color-scheme:dark;--bg:#101719;--surface:#192427;--line:#3b4d50;--text:#f1f6f4;--muted:#aebfbc;--accent:#a0edce;--bad:#ffb295;--warn:#ffda95}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
-main{max-width:1040px;margin:auto;padding:clamp(16px,4vw,48px)}
-header,.row,.actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
-header{justify-content:space-between;margin-bottom:2rem}
-h1,h2,h3,p{margin:0}h1{font-size:clamp(1.7rem,5vw,2.5rem);line-height:1.12;letter-spacing:-.035em}
-h2{font-size:1.2rem}h3{font-size:1rem}.muted,small{color:var(--muted)}
-section,article,form.panel{padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:1rem}
-.stack>*+*{margin-top:.75rem}
-label{display:grid;gap:.25rem;font-weight:600;font-size:.91rem}
-input,select,button,textarea{font:inherit;color:inherit;min-height:44px;border-radius:7px;border:1px solid var(--line);background:var(--bg);padding:.5rem .75rem}
-input,select,textarea{width:100%}textarea{min-height:70px;resize:vertical}
-button{cursor:pointer;font-weight:600}button:disabled{opacity:.5;cursor:default}
-.primary{background:var(--accent);color:#10231c;border-color:transparent}
-a{color:var(--accent)}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:.75rem}
-.summary{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
-.status{font-weight:700}.passed{color:var(--accent)}.failed,#message[data-error=true]{color:var(--bad)}.pending{color:var(--warn)}
-video,img.evidence{display:block;width:min(100%,460px);max-height:370px;object-fit:contain;border-radius:8px;background:#0a1112}
-progress{width:100%;accent-color:var(--accent)}
-#message{margin-bottom:1rem}#message:empty{display:none}
-[hidden]{display:none!important}
+/* Design: a café or kitchen at 7 AM. Tile-white ground, espresso-dark ink, steel rules. The only colours are the
+   statuses (green / amber / red), so a colour always means something. Archivo's width axis does the talking:
+   expanded and heavy like a menu board for store names and the countdown, normal for everything else.
+   Memorable element: the HQ board is a kitchen pass - every store an order ticket hanging on the rail. */
+@font-face{font-family:Archivo;src:url(/qsr-opening/vendor/fonts/archivo-latin-wdth-normal.woff2) format("woff2");
+  font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{--tile:#f1f3f2;--paper:#fff;--ink:#221c19;--ink-2:#5f5955;--steel:#c4cac8;--rule:#e2e6e4;
+  --green:#1f8a5b;--amber:#d98f12;--amber-text:#8f5c00;--red:#c8372b;--wait:#8d9693;color-scheme:light}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--tile);color:var(--ink);font:400 16px/1.5 Archivo,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1200px;margin:auto;padding:clamp(12px,3vw,36px)}
+h1,h2,h3,p{margin:0}
+.wide{font-stretch:118%;font-weight:800;letter-spacing:-.01em;line-height:1.02}
+h1{font-size:1.45rem}h2{font-size:1.35rem;font-stretch:112%;font-weight:750}h3{font-size:1.1rem;font-weight:700}
+.muted{color:var(--ink-2)}.small{font-size:.9rem}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.top .who{margin-left:auto;display:flex;align-items:center;gap:10px}
+.cup{width:40px;height:40px;border-radius:50%;background:var(--ink);display:grid;place-items:center;flex:none}
+nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+nav.tabs button{border-radius:99px}
+nav.tabs button[aria-current=page]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* controls */
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:.45rem 1.05rem;border:1.5px solid var(--ink);border-radius:8px;background:var(--paper);font-weight:650;cursor:pointer}
+button.primary{background:var(--ink);color:var(--paper)}
+button.quiet{border-color:transparent;background:transparent;text-decoration:underline;text-underline-offset:3px;padding-inline:.4rem}
+button.danger{border-color:var(--red);color:var(--red)}
+button:disabled{opacity:.45;cursor:default}
+input,select,textarea{width:100%;min-height:44px;padding:.5rem .7rem;border:1.5px solid var(--steel);border-radius:8px;background:var(--paper)}
+input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--ink)}
+textarea{min-height:76px;resize:vertical}
+label{display:grid;gap:.3rem;font-weight:600;font-size:.95rem}
+label.check{display:flex;align-items:center;gap:.5rem;font-weight:500}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.8rem;align-items:start}
+.stack>*+*{margin-top:.8rem}
+.panel{background:var(--paper);border-radius:12px;padding:clamp(16px,2.4vw,26px);margin-bottom:16px}
+.panel>header{margin-bottom:14px}.panel>header p{margin-top:.2rem;max-width:70ch}
+#message{margin:0 0 14px;padding:.7rem 1rem;border-radius:10px;background:var(--paper);border-left:6px solid var(--green)}
+#message:empty{display:none}#message[data-error=true]{border-left-color:var(--red)}
+.empty{padding:20px;border:2px dashed var(--steel);border-radius:12px;color:var(--ink-2)}.empty b{color:var(--ink);display:block}
+
+/* status: word + colour, never colour alone */
+.st{display:inline-flex;align-items:center;gap:.45em;font-weight:700;white-space:nowrap}
+.st::before{content:"";width:.72em;height:.72em;border-radius:50%;background:var(--c)}
+.green{--c:var(--green)}.amber{--c:var(--amber)}.red{--c:var(--red)}.waiting{--c:var(--wait)}
+
+/* tables -> cards on phones */
+.table{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{padding:.6rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule)}th{font-weight:600;color:var(--ink-2);font-size:.9rem}
+@media (max-width:720px){table,tbody,tr,td{display:block}table tr:first-child{display:none}tr{padding:.6rem 0;border-bottom:1px solid var(--rule)}
+  td{display:grid;grid-template-columns:7rem 1fr;gap:.6rem;padding:.15rem 0;border:0}td[data-label]::before{content:attr(data-label);color:var(--ink-2);font-size:.88rem}}
+
+/* ---- the pass: HQ board ---- */
+.clock{display:flex;flex-wrap:wrap;align-items:end;gap:10px 28px;margin-bottom:18px}
+.clock .big{font-size:clamp(2.2rem,7vw,4.2rem)}
+.clock .legend{display:flex;gap:16px;flex-wrap:wrap}
+.rail{position:relative;padding-top:18px}
+.rail::before{content:"";position:absolute;left:0;right:0;top:0;height:8px;border-radius:4px;background:linear-gradient(#d9dedc,#aab2af)}
+.tickets{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:22px 16px}
+.ticket{position:relative;display:flex;flex-direction:column;gap:.35rem;padding:18px 18px 26px;background:var(--paper);
+  border-top:7px solid var(--c);box-shadow:0 1px 0 var(--rule);
+  -webkit-mask:radial-gradient(circle 7px at 50% 100%,#0000 98%,#000) bottom/16px 14px repeat-x,linear-gradient(#000,#000) top/100% calc(100% - 13px) no-repeat;
+          mask:radial-gradient(circle 7px at 50% 100%,#0000 98%,#000) bottom/16px 14px repeat-x,linear-gradient(#000,#000) top/100% calc(100% - 13px) no-repeat}
+.ticket::before{content:"";position:absolute;top:-25px;left:50%;width:4px;height:20px;margin-left:-2px;background:#8a928f;border-radius:2px}
+.ticket .name{font-size:1.5rem}
+.ticket .counts{display:flex;gap:14px;flex-wrap:wrap;font-size:.92rem;color:var(--ink-2)}
+.ticket .counts b{color:var(--ink)}
+.ticket .grow{flex:1}
+
+/* ---- scorecard ---- */
+.stations{display:grid;gap:12px}
+.srow{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:14px;border:1.5px solid var(--rule);border-radius:12px;background:#fff;border-left:7px solid var(--c)}
+@media (max-width:640px){.srow{grid-template-columns:1fr}}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap}
+.thumbs img{width:150px;height:112px;object-fit:cover;border-radius:8px;background:var(--rule);cursor:zoom-in}
+.thumbs img.small{width:70px;height:52px;opacity:.75}
+.flag{display:block;padding:.35rem .6rem;border-radius:6px;background:#fff4dd;color:var(--amber-text);font-size:.9rem;font-weight:600}
+dialog{border:0;border-radius:12px;padding:0;max-width:min(96vw,1000px)}dialog img{display:block;max-width:100%}
+dialog::backdrop{background:rgba(34,28,25,.75)}
+
+/* ---- manager phone: camera + ticket ---- */
+.walk{max-width:560px;margin:0 auto}
+.steps{display:flex;gap:6px;margin-bottom:10px}
+.steps button{flex:1;min-height:34px;padding:0;border-radius:6px;border:0;background:var(--steel);font-size:.78rem;font-weight:700;color:var(--ink)}
+.steps button.done{background:var(--green);color:#fff}.steps button.fail{background:var(--red);color:#fff}
+.steps button.queued{background:repeating-linear-gradient(45deg,var(--steel) 0 6px,#e8ebea 6px 12px)}
+.steps button.here{outline:3px solid var(--ink);outline-offset:1px}
+.viewfinder{position:relative;aspect-ratio:3/4;max-height:58vh;width:100%;margin:0 auto;border-radius:14px;overflow:hidden;background:#1b1714}
+.viewfinder video,.viewfinder img{width:100%;height:100%;object-fit:cover;display:block}
+.viewfinder .word{position:absolute;left:12px;bottom:12px;padding:.25rem .6rem;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;font-weight:700}
+.viewfinder .tools{position:absolute;right:10px;top:10px;display:flex;gap:8px}
+.viewfinder .tools button{background:rgba(255,255,255,.9)}
+.ticketsheet{margin-top:-18px;position:relative;background:var(--paper);border-radius:14px 14px 12px 12px;padding:18px;box-shadow:0 -1px 0 var(--rule)}
+.ticketsheet .n{color:var(--ink-2);font-size:.9rem;font-weight:600}
+.ticketsheet h2{font-size:1.7rem;font-stretch:118%;font-weight:800}
+.answer{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.answer button{min-height:58px;font-size:1.1rem}
+.answer button[aria-pressed=true]{background:var(--ink);color:#fff}
+.dots{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+.dots button{min-height:54px;border-radius:50%;aspect-ratio:1;padding:0;border:3px solid var(--rule);font-size:0}
+.dots button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px #fff inset}
+.temp{display:flex;gap:10px;align-items:center;margin:12px 0}.temp input{font-size:1.6rem;font-weight:700;text-align:center}
+.shoot{width:100%;min-height:60px;font-size:1.15rem}
+@media (max-width:640px){.viewfinder{aspect-ratio:4/3;max-height:38vh}.top .who span{display:none}}
+.cue{margin-bottom:12px;padding:14px;border-radius:12px;background:var(--red);color:#fff}
+.cue b{display:block;font-size:1.15rem}.cue button{color:var(--ink);border-color:#fff}.cue .row{margin-top:10px}
+.ok{margin-bottom:12px;padding:12px 14px;border-radius:12px;background:#e3f3ea;color:#14563a;font-weight:700}
+.queued-note{margin:0 0 12px;padding:12px 14px;border-radius:12px;background:#eef0ef}
+@media (prefers-reduced-motion:no-preference){.pop{animation:pop .3s ease-out both}}
+@keyframes pop{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+
+/* standards editor */
+.station-edit{border:1.5px solid var(--rule);border-radius:12px;padding:14px;background:#fff}
+.station-edit header{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.station-edit header .wide{font-size:1.1rem}.station-edit header .title{flex:1}
+.store-title{font-size:1.9rem}fieldset{border:1.5px solid var(--rule);border-radius:10px}
+.weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.weekdays label{font-size:.82rem}
+.signin{max-width:460px}
 </style>
-<script src="/qsr-opening/app.js" defer></script>
+<script type="module" src="/qsr-opening/app.js"></script>
 </head>
 <body>
 <main>
-  <header><div><h1>QSR Opening Audit</h1><p id="identity" class="muted">RAG-VR-AI</p></div><button id="sign-out" hidden>Sign out</button></header>
+  <div class="top">
+    <div class="cup" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg></div>
+    <div><h1 class="wide">Opening standards</h1><p class="muted small" id="identity">Daily store opening audits</p></div>
+    <div class="who" id="who" hidden><span id="who-name"></span><button id="sign-out" class="quiet">Sign out</button></div>
+  </div>
   <p id="message" role="status" aria-live="polite"></p>
-  <form id="sign-in" class="panel stack">
-    <h2>Open your workspace</h2>
-    <label for="key">QSR access key<input id="key" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-    <button class="primary">Continue</button>
+  <form id="sign-in" class="panel stack signin">
+    <h2>Sign in</h2>
+    <p class="muted">Use the access key from your administrator. Store managers usually open the sign-in link once on the store phone.</p>
+    <label>Access key<input id="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <label class="check"><input id="remember" type="checkbox" checked> Keep me signed in on this phone</label>
+    <button class="primary">Sign in</button>
   </form>
-  <nav id="views" class="actions" aria-label="QSR workspace" hidden style="margin-bottom:1rem"></nav>
+  <nav id="tabs" class="tabs" aria-label="Sections" hidden></nav>
   <div id="work"></div>
+  <dialog id="zoom"><img alt=""></dialog>
 </main>
 </body>
 </html>

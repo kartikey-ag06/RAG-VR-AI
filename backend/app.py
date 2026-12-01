@@ -598,10 +598,19 @@ def qsr_opening_page():
     return FileResponse(BACKEND_DIR / "packs" / "qsr_opening" / "static" / "dashboard.html", headers=NO_CACHE)
 
 
-@app.get("/qsr-opening/app.js")
-def qsr_opening_script():
-    return FileResponse(BACKEND_DIR / "packs" / "qsr_opening" / "static" / "app.js",
-                        media_type="text/javascript", headers=NO_CACHE)
+QSR_STATIC = (BACKEND_DIR / "packs" / "qsr_opening" / "static").resolve()
+
+
+@app.get("/qsr-opening/{asset:path}")
+def qsr_opening_asset(asset: str):
+    """The QSR pages' own scripts and fonts only (.js / .woff2 inside the pack's static folder)."""
+    f = (QSR_STATIC / asset).resolve()
+    types = {".js": "text/javascript", ".woff2": "font/woff2"}
+    if QSR_STATIC not in f.parents or f.suffix not in types or not f.is_file():
+        return Response(status_code=404)
+    vendored = QSR_STATIC / "vendor" in f.parents
+    return FileResponse(f, media_type=types[f.suffix],
+                        headers={"Cache-Control": "public, max-age=86400"} if vendored else NO_CACHE)
 
 
 @app.get("/cold-chain")

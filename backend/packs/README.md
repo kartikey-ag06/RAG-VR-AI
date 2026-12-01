@@ -11,15 +11,33 @@ A pack can use: `ctx.router`, `ctx.require`, `ctx.search`, `ctx.answer`, `ctx.ll
 `ctx.journal`, `ctx.documents`, `ctx.config`, `ctx.events`, `ctx.reports`, `ctx.mcp_tool`, `ctx.publish_function`
 / `ctx.call`, and `route_aliases` in its manifest to keep old URLs working.
 
-## QSR opening audit pilot
+## QSR Franchise Opening Auditor
 
-1. In Admin Centre, create or select a pilot organisation, then enable QSR Franchise Opening Auditor in Packs.
-2. Use the QSR section to create a separate publisher, store operator and HQ reviewer key for the selected organisation. Copy each key when it is shown.
-3. Open the QSR workspace at /qsr-opening with the publisher key. Enter the pilot store, SOP reference and approved temperature range, then publish the five-station checklist.
-4. Open the same workspace on a phone over HTTPS with the operator key. Capture a photo and record the observation for each station. Drafts can be reopened with the same key. If a save loses its connection, keep the page open and retry after reconnecting.
-5. Sign in with the reviewer key to open a submitted audit, review a failed station, and download a ZIP containing audit.json and its JPEG evidence.
+Every morning the shift manager of each store walks 2-8 stations with the store phone; HQ gets a photo-verified,
+time-stamped scorecard per store and a red / amber / green board by the deadline (default 9:00, store time zone).
 
-The pilot supports one store per organisation. The operator records observations from the live photo, including the chiller reading. The server applies the published limits and freezes the rule version on each audit. Configure persistent Core database and blob storage for deployments whose local disks are ephemeral.
+1. **Admin Centre:** enable QSR Franchise Opening Auditor for the chain's organisation. Create one **store manager**
+   key per manager (the card shows a store-phone sign-in link: open it once and tick "keep me signed in"), an
+   **HQ operations** key (board and reviews) and an **HQ standards** key (stations, stores, campaign, brand manual).
+2. **HQ standards, /qsr-opening:** *Standards* starts from a café / QSR template: edit the stations (one check each:
+   yes/no against a written standard, a temperature range, the FIFO day-dot colour per weekday, or the active
+   campaign), the fix cue shown when a check fails, the time zone and the deadline, then **Publish**. *Active
+   campaign* switches the promo check for every store at once. *Stores*: name, city, location (openings started
+   further than the allowed distance are flagged) and its manager(s). *Brand manual*: upload the manual so managers
+   can look up a station.
+3. **Store manager (phone):** *Today* -> Start (shares the location) -> at each station answer one question and take a
+   **live** photo (no gallery; each photo is stamped with the store, station, a challenge word and the time). A failed
+   check shows and speaks its fix cue; fix it and retake, or keep it as failed. Blurry, dark (use the flashlight) or
+   glare photos are refused. Without a network, photos wait on the phone and are sent when it is back online.
+   **Send to HQ** when every station is checked. One opening per store per day.
+4. **HQ operations:** the *Board* shows one ticket per store: red (failed check open, not sent by the deadline),
+   amber (in progress, fixed on the spot, late, flags, resolved failures), green (all passed, on time). Open a
+   scorecard for photos, what was seen against the standard, and flags (a photo that looks like an earlier one, a
+   start far from the store, an AI reading of a temperature display that differs from what was entered). Record
+   *Resolved* or *Needs follow-up* on failed or flagged stations; export the board (CSV) or a scorecard (ZIP with photos).
+
+The checks are deterministic (the server compares what the manager saw with the published standard); the AI display
+reading only adds a flag and never decides a result.
 
 ## Cold-Chain Receiving pilot
 

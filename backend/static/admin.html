@@ -62,10 +62,10 @@
     <div id="packs" style="margin-top:8px"></div></div>
 
   <div class="card" id="qsr-admin" hidden><h2>QSR opening audit pilot</h2>
-    <p class="muted">Select an organisation above and enable QSR Franchise Opening Auditor in Packs. Use separate QSR access keys for each operator, reviewer and publisher.</p>
+    <p class="muted">Enable QSR Franchise Opening Auditor for the organisation above. Create one store-manager key per manager (HQ links each to a store), and HQ keys for operations and standards.</p>
     <form id="qsr-key-form" class="row" style="margin-top:8px">
       <label>Key name <input id="qsr-key-name" required maxlength="100"></label>
-      <label>QSR role <select id="qsr-role"><option value="publish">Checklist publisher</option><option value="operate">Store operator</option><option value="review">HQ reviewer</option></select></label>
+      <label>QSR role <select id="qsr-role"><option value="operate">Store manager</option><option value="review">HQ operations (board and reviews)</option><option value="publish">HQ standards (stations, stores, campaign)</option></select></label>
       <button>Create access key</button>
       <a href="/qsr-opening" style="color:var(--accent)">Open QSR workspace</a>
     </form>
@@ -280,6 +280,9 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
       scopes.push('knowledge:read', 'knowledge:write');
     }
     if (pack === 'cold_chain' && role === 'receive') scopes.push('ai:vision', 'ai:speech');
+    // QSR: managers read the brand manual and let the AI read chiller displays; HQ publishers upload the manual
+    if (pack === 'qsr_opening') scopes.push(...{ operate: ['knowledge:read', 'ai:vision'], review: ['knowledge:read'],
+      publish: ['knowledge:read', 'knowledge:write'] }[role]);
     const [ok, result] = await api('/api/core/keys', { method: 'POST', body: JSON.stringify({
       tenant_id: organisation, name, scopes,
     }) });
@@ -288,6 +291,13 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
     secret.textContent = result.secret;
     secret.style.display = 'block';
     message.textContent = 'Key for ' + organisation + '. Copy it now and share it with the assigned person.';
+    if (pack === 'qsr_opening' && role === 'operate') {
+      // the store phone: the manager opens this once and ticks "keep me signed in"; the part after # never reaches the server
+      const link = document.createElement('div');
+      link.style.marginTop = '8px';
+      link.append('Store phone sign-in link: ', location.origin + '/qsr-opening#key=' + encodeURIComponent(result.secret));
+      secret.append(link);
+    }
     if (pack === 'safety_simulator' && role === 'practice') {
       // Ray-Ban Display glasses: the trainee opens this link once; the part after # never reaches the server
       const link = document.createElement('div');
