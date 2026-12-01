@@ -5,7 +5,8 @@
 #                            DATABASE_URL, DATABASE_URL_DIRECT, GROQ_API_KEY, ADMIN_TOKEN, MCP_TOKEN
 #                         -> variable: APP_DOMAIN (e.g. vrrag.example.com) for the final smoke test
 #                         -> secret GHCR_READ_TOKEN only if the image package is private (see the deploy step)
-# On the VM: /opt/app holds docker-compose.yml and .env (deploy/README.md step 8).
+# On the VM: APP_DIR (repository variable; default /home/azureuser/app, the current test VM's folder) holds
+# docker-compose.yml and .env (deploy/README.md step 8).
 
 name: Deploy (testing VM)
 
@@ -114,7 +115,9 @@ jobs:
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1
         env:
-          APP_DIR: /opt/app
+          # the folder on the VM with docker-compose.yml and .env. Default: the one the VM already uses.
+          # To use another folder, set the repository variable APP_DIR (Settings -> Variables -> Actions).
+          APP_DIR: ${{ vars.APP_DIR || '/home/azureuser/app' }}
           IMAGE: ${{ needs.build-and-push.outputs.image }}
           NEW_TAG: ${{ needs.build-and-push.outputs.tag }}
           # GHCR login on the VM. The repo is public, and a package pushed from a public repo's workflow is
@@ -124,7 +127,7 @@ jobs:
           # store it as GHCR_READ_TOKEN - it is preferred when set.
           GHCR_USER: ${{ secrets.GHCR_READ_TOKEN && secrets.GHCR_READ_USER || github.actor }}
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
-          # app secrets: written into /opt/app/.env on every deploy, but only when the secret is set,
+          # app secrets: written into $APP_DIR/.env on every deploy, but only when the secret is set,
           # so values edited by hand on the VM are not wiped by an empty secret
           S_DATABASE_URL: ${{ secrets.DATABASE_URL }}
           S_DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
@@ -195,7 +198,8 @@ jobs:
               return 1
             }
 
-            # 5. deploy the SHA tag, never latest
+            # 5. deploy the SHA tag, never latest (IMAGE too: a compose file may use ${IMAGE}:${IMAGE_TAG})
+            set_env IMAGE "$IMAGE"
             set_env IMAGE_TAG "$NEW_TAG"
 
             # 6. pull (a no-op when this SHA is already on the VM)
