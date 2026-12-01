@@ -46,10 +46,11 @@ Training rooms are built by our team for each client: one `room.json` per room i
 organisations that may use it, or `["*"]` for demo rooms. **How to build one:** [rooms/README.md](safety_simulator/rooms/README.md)
 (template, check command, field reference, checklist).
 
-1. Select the organisation in Admin Centre, enable VR Safety Simulator under Packs, and create a trainer key and one practice key per trainee.
-2. The trainer opens `/safety-simulator`, picks one of the organisation's rooms (Preview in 3D) and assigns it to a trainee. The assignment keeps a frozen copy of that room version.
-3. The trainee starts the room and selects objects in the order the procedure requires. Each wrong selection costs the room's penalty and shows feedback; hints are free but counted. The server keeps the score and the time limit.
-4. The trainer reviews the finished scorecard (pass mark, mistakes, hints, time), records a readiness decision and exports the JSON record.
+1. **Admin Centre:** select the organisation, enable VR Safety Simulator under Packs, and create one trainer key and **one trainee key per person**. A second active key with the same name and role is refused; the card lists every simulator key with **Revoke** (a person who leaves, a lost key). A trainee key also shows its glasses sign-in link once, when it is created.
+2. **Trainer, Rooms tab:** preview a room in 3D, then assign it to a trainee. The assignment keeps a frozen copy of that room version. A trainee can have each room open only once at a time (the form shows who has it open).
+3. **Trainee:** each assignment is a tag on *My rooms*. Start, then select objects in the order the procedure requires. Each wrong selection costs the room's penalty and shows feedback; hints are free but counted. The server keeps the score and the time limit.
+4. **Trainer, Assignments tab:** filter by trainee or state (to review, not finished, finished, cancelled). Open a scorecard (pass mark, mistakes, hints, time, every choice), record a readiness decision, export the JSON record, or **assign the room again** (e.g. after "Repeat training"). An assignment that has not been started can be **cancelled**; it stays in the record as cancelled.
+5. **Trainer, Trainees tab:** progress per person (assigned, open, passed, last result). Two keys with the same name are shown with their key id, with a note to have the unused one revoked.
 
 Devices (same rooms, same scoring, the answer key stays on the server):
 

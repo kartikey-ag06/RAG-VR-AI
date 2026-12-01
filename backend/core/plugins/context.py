@@ -388,7 +388,9 @@ class ModuleContext:
         principal = self.require(request, caller_scope)
         if member_scope not in self.manifest.provides_scopes:
             raise PolicyDenied("The requested role does not belong to this pack", 403)
-        return [{"id": entry["id"], "name": entry["name"]} for entry in self.kernel.keys.list(principal.tenant_id)
+        # created: lets a pack tell apart two keys that were given the same name
+        return [{"id": entry["id"], "name": entry["name"], "created": entry.get("created")}
+                for entry in self.kernel.keys.list(principal.tenant_id)
                 if not entry["revoked"] and member_scope in entry["scopes"]]
 
     def search(self, request, query: str, *, k: int = 6, filters: Optional[dict] = None) -> list:
