@@ -1,0 +1,56 @@
+# Keep the build context small: only backend/, docs/ and glasses_app/ (sources) are COPY'd by the Dockerfile.
+.git
+.gitignore
+.gitattributes
+.github
+.editorconfig
+.pytest_cache
+.neon
+.vscode
+.idea
+**/__pycache__
+**/*.pyc
+
+# dependencies and build output (the image installs / builds its own)
+**/node_modules
+glasses_app/dist
+glasses_app/.vite
+backend/.venv
+backend/cache
+backend/data
+
+# secrets and local settings - never in an image
+.env
+.env.*
+**/.env
+**/.env.*
+grok_api_key.txt
+grok_model.txt
+vision_model.txt
+database_url.txt
+turn.json
+
+# tests, fixtures, CI and local tooling
+tests
+companion
+sdk
+architecture
+rag_pipeline
+web
+deploy
+*.bat
+server.ps1
+neon.ts
+package.json
+package-lock.json
+pyrefly.toml
+render.yaml
+vercel.json
+docker-compose.yml
+nginx.conf
+Dockerfile
+.dockerignore
+*.md
+!docs/**
+_*.zip
+_*.tgz
