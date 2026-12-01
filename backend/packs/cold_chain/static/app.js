@@ -206,6 +206,7 @@ function stopCamera() {
 }
 
 function clear() {
+  work.classList.remove("qa-review");
   displayedOrderId = undefined;
   stopCamera();
   cancelVoice?.();
@@ -251,7 +252,7 @@ async function open(next) {
     return showOrder(ColdOffline.project(workspace));
   }
   const showAllFirst = next === "review" && workspacePage === "admin";
-  const heading = panel(next === "review" ? (showAllFirst ? "Receiving orders" : "QA quarantine queue") : "Purchase orders");
+  const heading = panel(next === "review" ? (showAllFirst ? "Receiving orders" : "QA quarantine queue") : "Expected deliveries");
   const result = await json("/orders" + (next === "review" && !showAllFirst ? "?holds_only=true" : ""));
   if (view !== next || !heading.isConnected) return;
   if (next === "receive") heading.append(button("Import purchase order", showImport, true));
@@ -917,7 +918,7 @@ function inspect(order, pallet) {
   const offlineReady = linked && sessionId && workspace?.order?.id === order.id;
   const localOnly = () => offlineReady && (!connected() || workspace.queue.length > 0);
   const observations = saved.observations || {};
-  const section = panel("Inspect " + pallet.id, linked
+  const section = panel("Verify pallet " + pallet.id, linked
     ? "Capture the label and enter only verified readings. Unclear labels can be retried without closing the inspection."
     : "Capture the pallet label or temperature evidence. Leave unreadable values blank to send this pallet to QA.");
   const sku = input("text", observations.sku || "", false);
@@ -1176,10 +1177,24 @@ function inspect(order, pallet) {
 
 function review(order, pallet) {
   clear();
-  work.append(palletCard(order, pallet, false));
+  work.classList.add("qa-review");
+  const queue = element("section", undefined, "qa-queue");
+  queue.append(element("h2", "Held pallets"), element("p", order.number + " · " + order.site, "muted"));
+  const detail = element("div", undefined, "qa-detail");
+  for (const held of Object.values(order.pallets).filter(item => item.status === "hold")) {
+    const item = button(held.id + " · " + held.sku, () => review(order, held));
+    if (held.id === pallet.id) {
+      item.setAttribute("aria-current", "true");
+      item.disabled = true;
+    }
+    queue.append(item);
+  }
+  work.append(queue, detail);
+  detail.append(palletCard(order, pallet, false));
   const path = palletPath(order, pallet) + "/review";
   const previous = pendingReview?.path === path ? pendingReview.body : {};
   const section = panel("QA disposition for " + pallet.id, "Use the approved SOP to decide whether the held pallet can be released.");
+  detail.append(section);
   const decision = element("select");
   decision.required = true;
   decision.add(new Option("Select disposition", ""));

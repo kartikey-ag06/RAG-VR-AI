@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Speech from 'expo-speech';
 import Wearables, { type ReceivingFrame } from './modules/ragvr-wearables/src';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 type Citation = Record<string, unknown>;
 type ScanResponse = { answer?: string; message?: string; citations?: Citation[]; detail?: string; error?: string };
@@ -61,6 +61,7 @@ export default function App() {
   const [handsFree, setHandsFree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [showLoggerControls, setShowLoggerControls] = useState(false);
   const [receivingMode, setReceivingMode] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -252,17 +253,19 @@ export default function App() {
   }
 
   async function scanBleLoggers() {
+    setLoggerReading(null); setSelectedBleAddress(''); setBleDevices([]);
     setBusy(true); setStatus('Scanning nearby BLE temperature loggers…');
     try {
       const found = JSON.parse(await Wearables.scanBleLoggers()) as {address: string; name: string; rssi: number}[];
       setBleDevices(found);
-      setSelectedBleAddress(found[0]?.address || '');
+      setSelectedBleAddress('');
       setStatus(found.length ? `Found ${found.length} nearby BLE device${found.length === 1 ? '' : 's'}. Select the approved logger.` : 'No BLE devices found.');
     } catch (error) { setStatus(error instanceof Error ? error.message : 'BLE scan failed.'); }
     finally { setBusy(false); }
   }
 
   async function readBleLogger() {
+    setLoggerReading(null);
     if (!selectedBleAddress || !bleServiceUuid.trim() || !bleCharacteristicUuid.trim()) {
       setStatus('Select a logger and enter its service and JSON characteristic UUIDs.'); return;
     }
@@ -389,8 +392,8 @@ export default function App() {
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <View style={s.hero}>
           <Text style={s.eyebrow}>RAG-VR-AI  /  WEARABLES</Text>
-          <Text style={s.title}>Ask what you see.</Text>
-          <Text style={s.subtitle}>A private bridge between your Ray-Ban Meta glasses and your document knowledge base.</Text>
+          <Text style={s.title}>{receivingMode ? 'Cold-chain receiving' : 'Ask what you see.'}</Text>
+          <Text style={s.subtitle}>{receivingMode ? 'Capture the pallet label and verify the strip on this phone.' : 'A private bridge between your Ray-Ban Meta glasses and your document knowledge base.'}</Text>
           <View style={s.pill}><View style={[s.dot, connected && s.dotOn]} /><Text style={s.pillText}>{isPcPreview ? 'PC UI PREVIEW' : connected ? 'GLASSES CONNECTED' : 'GLASSES NOT CONNECTED'}</Text></View>
         </View>
         {isPcPreview && <View style={s.previewNotice}><Text style={s.previewText}>PC-only UI preview · glasses, camera, speech, and backend calls are simulated.</Text></View>}
@@ -446,7 +449,7 @@ export default function App() {
           {session && <Text style={s.help}>{session.active_pallet_id
             ? `${activeOrder?.number} · ${session.active_pallet_id} · Pallet ${session.pallet_index} of ${session.total}`
             : 'All pallets inspected.'}</Text>}
-          <Button label="Read label from glasses" kind="light" disabled={busy || !canCapture || !session?.active_pallet_id || queuedItems.length > 0} onPress={readLabel} />
+          <Button label={labelPhoto ? 'Retake pallet photo' : 'Read label from glasses'} kind="light" disabled={busy || !canCapture || !session?.active_pallet_id || queuedItems.length > 0} onPress={readLabel} />
           <Pressable accessibilityRole="button" accessibilityLabel="Hold to speak label fields" onPressIn={() => {
             setVoiceListening(true);
             void Wearables.startReceivingSpeech().catch(error => {
@@ -459,19 +462,26 @@ export default function App() {
             <Text style={s.buttonText}>{voiceListening ? 'Listening… release to finish' : 'Hold to speak label fields'}</Text>
           </Pressable>
           {!!voiceText && <Text style={s.help}>Heard: {voiceText}</Text>}
+          <Button label={showLoggerControls ? 'Hide logger settings' : loggerReading ? 'View attached logger' : 'Add BLE logger'} kind="outline"
+            onPress={() => setShowLoggerControls(value => !value)} />
+          {showLoggerControls && <>
           <Text style={s.help}>Optional BLE logger. Configure the logger’s JSON GATT service and characteristic, then read its maximum temperature and excursion flag.</Text>
           <TextInput style={s.input} placeholder="BLE service UUID" value={bleServiceUuid} editable={!busy}
-            autoCapitalize="none" onChangeText={setBleServiceUuid} />
+            autoCapitalize="none" onChangeText={(value) => { setLoggerReading(null); setBleServiceUuid(value); }} />
           <TextInput style={s.input} placeholder="JSON characteristic UUID" value={bleCharacteristicUuid} editable={!busy}
-            autoCapitalize="none" onChangeText={setBleCharacteristicUuid} />
+            autoCapitalize="none" onChangeText={(value) => { setLoggerReading(null); setBleCharacteristicUuid(value); }} />
           <Button label={busy ? 'Scanning…' : 'Scan BLE loggers'} kind="outline" disabled={busy || !canCapture} onPress={scanBleLoggers} />
           {bleDevices.map(device => <Button key={device.address} label={`${device.name} · ${device.rssi} dBm`}
             kind={selectedBleAddress === device.address ? 'green' : 'outline'} disabled={busy}
-            onPress={() => setSelectedBleAddress(device.address)} />)}
+            onPress={() => { setLoggerReading(null); setSelectedBleAddress(device.address); }} />)}
           <Button label={busy ? 'Reading logger…' : 'Read selected logger'} kind="light"
             disabled={busy || !selectedBleAddress || !canCapture} onPress={readBleLogger} />
           {!!loggerReading && <Text style={s.help}>Attached logger {loggerReading.logger_id}: {loggerReading.max_recorded_c} °C, excursion {loggerReading.excursion ? 'YES' : 'no'}.</Text>}
+          </>}
           {labelPhoto && session?.active_pallet_id && <>
+            <Text accessibilityRole="header" style={s.cardTitle}>Verify pallet {session.active_pallet_id}</Text>
+            <Image accessibilityLabel="Pallet label captured by the glasses" resizeMode="contain"
+              style={s.palletPhoto} source={{uri: labelPhoto.frame.jpeg}} />
             {offlineCapture && <Text style={s.previewText}>OFFLINE CAPTURE · verdict pending server sync</Text>}
             <Text style={s.help}>Review extracted suggestions. OCR is advisory; confirm the fields you can verify from the label.</Text>
             <TextInput style={s.input} placeholder="SKU" value={sku} editable={!busy} onChangeText={value => { setSku(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />
@@ -526,6 +536,7 @@ const s = StyleSheet.create({
   buttonDisabled: { opacity: 0.45 }, buttonPressed: { opacity: 0.78 }, buttonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 }, buttonTextDark: { color: '#1C5035' }, buttonTextOutline: { color: '#3E5848' },
   toggleRow: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderColor: '#E8EDE8', marginTop: 16, paddingTop: 14, gap: 10 }, toggleCopy: { flex: 1 }, toggleTitle: { color: '#193A2D', fontWeight: '800', fontSize: 14, marginBottom: 3 },
   spinner: { marginVertical: 12 }, answerBox: { backgroundColor: '#F5F8F4', borderRadius: 14, padding: 14, marginTop: 15, borderWidth: 1, borderColor: '#E4EBE5' }, answerLabel: { color: '#54705E', fontSize: 10, fontWeight: '900', letterSpacing: 1.4, marginBottom: 8 }, answer: { color: '#20372B', fontSize: 14, lineHeight: 21 }, citation: { color: '#52745D', fontSize: 12, lineHeight: 18, marginTop: 5, fontWeight: '600' },
+  palletPhoto: { width: "100%", height: 220, backgroundColor: "#eef3f1", borderRadius: 12, marginVertical: 10 },
   previewNotice: { marginHorizontal: 16, marginTop: 14, padding: 13, borderRadius: 13, backgroundColor: '#FFF3D9', borderWidth: 1, borderColor: '#EAD5A4' }, previewText: { color: '#72551F', fontSize: 12, lineHeight: 18, fontWeight: '700' },
   statusBox: { marginHorizontal: 16, marginTop: 15, borderRadius: 15, backgroundColor: '#E9EFEA', padding: 15 }, statusLabel: { color: '#597160', letterSpacing: 1.3, fontWeight: '900', fontSize: 10, marginBottom: 6 }, status: { color: '#30483A', fontSize: 13, lineHeight: 19 }, footer: { color: '#758078', fontSize: 11, lineHeight: 16, marginHorizontal: 23, marginTop: 14, textAlign: 'center' },
 });

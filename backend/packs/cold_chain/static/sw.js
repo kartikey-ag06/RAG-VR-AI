@@ -1,6 +1,6 @@
 "use strict";
 
-const cacheName = "cold-chain-shell-v2";
+const cacheName = "cold-chain-shell-v3";
 const assets = ["/cold-chain", "/cold-chain/capture", "/cold-chain/app.js", "/cold-chain/offline.js",
   "/cold-chain/companion.js"];
 
