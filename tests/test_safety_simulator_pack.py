@@ -199,6 +199,11 @@ def test_time_limit(org, monkeypatch):
     assert late["completed_at"] and late["timed_out"] is True and late["passed"] is False and late["progress"] == 0
     seen = call("GET", f'{API}/assignments/{item2["id"]}', o["trainee"])       # opening it also ends it
     assert seen["timed_out"] is True
+    monkeypatch.setattr(pack(), "clock", real)
+    item3 = start(o, assign(o))
+    monkeypatch.setattr(pack(), "clock", lambda: real() + timedelta(seconds=601))
+    listed = {a["id"]: a for a in call("GET", API + "/assignments", o["trainer"])["assignments"]}
+    assert listed[item3["id"]]["timed_out"] is True and listed[item3["id"]]["completed_at"]   # lists close it too
 
 
 def test_old_sop_records_are_deleted_once_per_organisation(org):

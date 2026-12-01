@@ -200,12 +200,18 @@ def register(ctx):
     def assignments(request: Request):
         principal = access(request, TRAIN, PRACTICE)
         fields = ("id", "trainee_name", "room_id", "room_title", "assigned_at", "started_at", "completed_at",
-                  "score", "passed", "review")
-        return {"assignments": [
-            {k: item.get(k) for k in fields}
-            for item in ctx.kv.list(request, KIND, limit=1000)
-            if principal.has(TRAIN) or item["trainee_key_id"] == principal.id
-        ]}
+                  "timed_out", "score", "passed", "review")
+        at, out = clock(), []
+        for item in ctx.kv.list(request, KIND, limit=1000):
+            if not (principal.has(TRAIN) or item["trainee_key_id"] == principal.id):
+                continue
+            if not item["completed_at"] and expired(item, at):   # time ran out: close it, so lists show the truth
+                try:
+                    item = save(request, item, finish(item, at, timed_out=True), item["revision"])
+                except PolicyDenied:
+                    pass                                          # someone else just changed it: show it as it is
+            out.append({k: item.get(k) for k in fields})
+        return {"assignments": out}
 
     @ctx.router.post("/assignments")
     def assign(request: Request, body: Assign):
