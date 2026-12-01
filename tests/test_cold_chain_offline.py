@@ -75,6 +75,21 @@ def test_replay_uses_one_receipt_per_capture(monkeypatch):
     initial_revision = order["revision"]
     now = datetime.now(timezone.utc)
 
+    # Online retries used to overwrite last_retry. Each failed read now stays in the immutable audit history.
+    online_retry_ids = []
+    for _ in range(2):
+        capture_id = str(uuid4())
+        online_retry_ids.append(capture_id)
+        retry = call("PUT", path + "/pallets/P1/inspect", {
+            "id": capture_id, "session_id": order["session_summary"]["id"], "revision": order["revision"],
+            "observations": {"sku": "FROZEN", "lot_number": None, "expiry_date": None,
+                             "temp_strip_state": "WHITE", "ocr_confidence": 0.2, "source": "CAMERA_OCR"},
+            "jpeg": jpeg(Image.new("RGB", (240, 240), "grey")), "evidence_source": "PHONE_CAMERA",
+        }, key=receiver).json()
+        order = retry["order"]
+        events = order["pallets"]["P1"]["audit_events"]
+        assert [event["capture_id"] for event in events if event["event_type"] == "inspection_retry"] == online_retry_ids
+
     def capture(verdict, **updates):
         return {"session_id": order["session_summary"]["id"], "revision": order["revision"], "id": str(uuid4()),
                 "captured_at": now.isoformat(), "expected_verdict": verdict,
@@ -103,9 +118,9 @@ def test_replay_uses_one_receipt_per_capture(monkeypatch):
                  logger={"logger_id": "BLE-4", "max_recorded_c": -20, "excursion": True}))["order"]
     assert sync("P2", attempt)["order"] == order
     assert sync("P1", {**first, "revision": order["revision"]})["order"] == order
-    assert order["revision"] == initial_revision + 4
+    assert order["revision"] == initial_revision + 6
     summary = order["session_summary"]
-    assert (summary["passed"], summary["retries"], summary["quarantined"], summary["pending"]) == (2, 1, 1, 0)
+    assert (summary["passed"], summary["retries"], summary["quarantined"], summary["pending"]) == (2, 3, 1, 0)
     archive = call("GET", path + "/export", key=reviewer)
     with ZipFile(BytesIO(archive.content)) as zipped:
         log = json.loads(zipped.read("receiving.json"))
@@ -113,14 +128,20 @@ def test_replay_uses_one_receipt_per_capture(monkeypatch):
                     for receipt in pallet["queue_receipts"].values()]
         assert len(receipts) == 4
         assert all(f"evidence/{item['evidence']}.jpg" in zipped.namelist() for item in receipts)
+        retry_events = [event for event in log["pallets"]["P1"]["audit_events"]
+                        if event["event_type"] == "inspection_retry"]
+        assert [event["capture_id"] for event in retry_events] == online_retry_ids
+        assert all(f"evidence/{event['evidence']}.jpg" in zipped.namelist() for event in retry_events)
         assert log["pallets"]["P3"]["logger_reading"]["logger_id"] == "BLE-4"
     call("GET", path + "/audit.csv", key=receiver, status=403)
     rows = list(csv.DictReader(call("GET", path + "/audit.csv", key=reviewer).text.splitlines()))
     assert [row["verdict"] for row in rows].count("PASS") == 2
-    assert {row["capture_id"] for row in rows} == {
+    assert {row["capture_id"] for row in rows} == ({
         capture_id for pallet in order["pallets"].values() for capture_id in pallet["queue_receipts"]
-    }
-    assert len(rows) == 4 and all(row["synced_at"] and row["evidence_digest"] for row in rows)
+    } | set(online_retry_ids))
+    assert len(rows) == 6 and all(row["evidence_digest"] for row in rows)
+    assert all(row["synced_at"] for row in rows if row["event_type"] == "inspection_synced")
+    assert [row["capture_id"] for row in rows if row["event_type"] == "inspection_retry"] == online_retry_ids
     assert {row["evidence_source"] for row in rows if row["evidence_source"]} == {
         "PHONE_CAMERA", "GLASSES_COMPANION"
     }
