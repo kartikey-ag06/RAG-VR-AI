@@ -6,6 +6,8 @@ Flow (all under /api/v1/packs/safety_simulator):
   both      GET  /rooms/{room_id}/files/...  the room's 3D model files (client rooms may show real equipment)
             GET  /trainees                   active trainee keys of this organisation
             POST /assignments                {id, trainee_key_id, room_id, room_revision} -> frozen copy of the room
+                                             (refused while that trainee still has the same room open)
+            DELETE /assignments/{id}?revision=  cancel an assignment the trainee has not started (kept for the record)
   trainee   GET  /assignments                own assignments
             GET  /assignments/{id}           the room to draw + progress (the answer key stays on the server)
             POST /assignments/{id}/start     starts the clock (time limit)
@@ -123,6 +125,8 @@ def register(ctx):
         item = ctx.kv.get(request, KIND, str(assignment_id))
         if item is None or (not principal.has(TRAIN) and item["trainee_key_id"] != principal.id):
             raise PolicyDenied("Assignment not found", 404)
+        if item.get("cancelled_at") and not principal.has(TRAIN):
+            raise PolicyDenied("Your trainer cancelled this assignment", 410)
         return item
 
     def save(request, old, patch, revision):
@@ -194,18 +198,24 @@ def register(ctx):
     @ctx.router.get("/trainees")
     def trainees(request: Request):
         access(request, TRAIN)
-        return {"trainees": sorted(ctx.active_keys(request, TRAIN, PRACTICE), key=lambda item: item["name"])}
+        keys = ctx.active_keys(request, TRAIN, PRACTICE)
+        out = [{"id": k["id"], "name": k["name"],
+                "created": stamp(datetime.fromtimestamp(k["created"], timezone.utc)) if k.get("created") else None}
+               for k in keys]
+        return {"trainees": sorted(out, key=lambda item: (item["name"].lower(), item["created"] or ""))}
 
     @ctx.router.get("/assignments")
     def assignments(request: Request):
         principal = access(request, TRAIN, PRACTICE)
-        fields = ("id", "trainee_name", "room_id", "room_title", "assigned_at", "started_at", "completed_at",
-                  "timed_out", "score", "passed", "review")
+        fields = ("id", "trainee_key_id", "trainee_name", "room_id", "room_title", "assigned_at", "started_at",
+                  "completed_at", "timed_out", "score", "passed", "review", "cancelled_at")
         at, out = clock(), []
         for item in ctx.kv.list(request, KIND, limit=1000):
             if not (principal.has(TRAIN) or item["trainee_key_id"] == principal.id):
                 continue
-            if not item["completed_at"] and expired(item, at):   # time ran out: close it, so lists show the truth
+            if item.get("cancelled_at") and not principal.has(TRAIN):
+                continue
+            if not item["completed_at"] and not item.get("cancelled_at") and expired(item, at):   # time ran out: close it, so lists show the truth
                 try:
                     item = save(request, item, finish(item, at, timed_out=True), item["revision"])
                 except PolicyDenied:
@@ -227,13 +237,19 @@ def register(ctx):
         trainee = next((k for k in ctx.active_keys(request, TRAIN, PRACTICE) if k["id"] == body.trainee_key_id), None)
         if trainee is None:
             raise PolicyDenied("Choose an active trainee key in this organisation", 422)
+        at = clock()
+        for other in ctx.kv.list(request, KIND, limit=1000):        # one open attempt per trainee and room
+            if other["trainee_key_id"] == trainee["id"] and other["room_id"] == room.id \
+                    and not other["completed_at"] and not other.get("cancelled_at") and not expired(other, at):
+                raise PolicyDenied(f"{trainee['name']} already has this room open. They can finish it, "
+                                   "or you can cancel it before assigning it again.", 409)
         item = {
             "id": key, "room_id": room.id, "room_title": room.title, "room": room.public(),
             "trainee_key_id": trainee["id"], "trainee_name": trainee["name"],
             "assigned_at": stamp(clock()), "assigned_by": actor(principal),
             "started_at": None, "completed_at": None, "timed_out": False, "passed": None, "duration_s": None,
             "revision": 0, "progress": 0, "score": room.scoring.start, "mistakes": 0, "hints": 0,
-            "events": [], "review": None,
+            "events": [], "review": None, "cancelled_at": None, "cancelled_by": None,
         }
         if not ctx.kv.compare_put(request, KIND, key, None, item):
             raise PolicyDenied("This assignment ID is already in use", 409)
@@ -247,6 +263,18 @@ def register(ctx):
         if not item["completed_at"] and expired(item, at):  # time ran out while nobody was acting
             item = save(request, item, finish(item, at, timed_out=True), item["revision"])
         return view(item, principal)
+
+    @ctx.router.delete("/assignments/{assignment_id}")
+    def cancel(request: Request, assignment_id: UUID, revision: int):
+        """Cancel an assignment the trainee has not started (assigned by mistake, wrong person). It is kept, marked
+        cancelled, so the record shows who cancelled it and when; the trainee no longer sees it."""
+        principal = access(request, TRAIN)
+        item = load(request, assignment_id, principal)
+        if item.get("cancelled_at"):
+            return item                                    # cancelled already: the same click again
+        if item["started_at"]:
+            raise PolicyDenied("The trainee has already started this room, so it can no longer be cancelled", 409)
+        return save(request, item, {"cancelled_at": stamp(clock()), "cancelled_by": actor(principal)}, revision)
 
     def own(request, assignment_id):
         principal = access(request, PRACTICE)

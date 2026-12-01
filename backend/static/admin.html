@@ -173,10 +173,13 @@ async function core() {
       <td>${esc(m.kind || '')}</td><td>${esc(m.version || '-')}</td><td>${badge(m.state)}</td>
       <td class="muted">${esc((m.subscribes || []).join(', ') || '-')}</td><td class="muted">${esc((m.mcp_tools || []).join(', ') || '-')}</td>
       <td><input type="checkbox" data-pack="${esc(m.id)}" ${m.enabled ? 'checked' : ''} ${m.state !== 'loaded' || m.broken ? 'disabled' : ''}></td></tr>`).join('') + '</table>';
+  const [, k] = await api('/api/core/keys?tenant_id=' + encodeURIComponent(T()));
+  orgKeys = k.keys || [];
   for (const [panel, pack] of sectorPanels) {
     const module = (p.packs || []).find((entry) => entry.id === pack);
     $(panel + '-admin').hidden = !module;
     $(panel + '-key-form').querySelector('button').disabled = !module?.enabled || module.state !== 'loaded';
+    showPackKeys(panel, pack);
   }
   const [, c] = await api('/api/core/config?tenant_id=' + encodeURIComponent(T()));
   const vals = {}; (c.values || []).forEach((v) => { vals[v.scope + '|' + v.key] = v.value; });
@@ -193,6 +196,39 @@ async function core() {
       `<tr><td class="muted">${new Date(e.ts * 1000).toLocaleTimeString()}</td><td>${esc(e.name)}</td><td class="muted">${esc(e.source)}</td>
        <td class="muted">${esc(JSON.stringify(e.data).slice(0, 160))}</td></tr>`).join('') + '</table>' : '<div class="muted">No events yet.</div>');
 }
+// ---- access keys of a pack: who has which role, and Revoke (a person who leaves, a lost or duplicate key)
+let orgKeys = [];
+const roleOf = (panel, pack, key) => {
+  const scope = key.scopes.find((x) => x.startsWith(pack + ':'));
+  const option = [...$(panel + '-role').options].find((o) => pack + ':' + o.value === scope);
+  return option ? option.textContent : scope;
+};
+const packKeys = (pack) => orgKeys.filter((key) => !key.revoked && key.scopes.some((x) => x.startsWith(pack + ':')));
+const day = (t) => t ? new Date(t * 1000).toLocaleDateString([], { dateStyle: 'medium' }) : 'never';
+function showPackKeys(panel, pack) {
+  let box = $(panel + '-keys');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = panel + '-keys';
+    box.style.marginTop = '10px';
+    $(panel + '-secret').after(box);
+  }
+  const keys = packKeys(pack).sort((a, b) => a.name.localeCompare(b.name) || a.created - b.created);
+  const names = keys.map((key) => key.name.toLowerCase() + '|' + roleOf(panel, pack, key));
+  box.innerHTML = keys.length ? '<h3>Access keys in this organisation</h3><table><tr><th>Name</th><th>Role</th><th>Created</th><th>Last used</th><th></th></tr>' +
+    keys.map((key, i) => `<tr><td>${esc(key.name)}${names.indexOf(names[i]) !== names.lastIndexOf(names[i]) ? ' <span class="warn">same name and role as another key</span>' : ''}</td>
+      <td>${esc(roleOf(panel, pack, key))}</td><td class="muted">${esc(day(key.created))}</td><td class="muted">${esc(day(key.last_used))}</td>
+      <td><button data-revoke="${esc(key.id)}" data-name="${esc(key.name)}">Revoke</button></td></tr>`).join('') + '</table>'
+    : '<div class="muted">No access keys for this pack in this organisation yet.</div>';
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-revoke]');
+  if (!b || !confirm(`Revoke the key "${b.dataset.name}"? It stops working at once. Its past records stay.`)) return;
+  b.disabled = true;
+  const [ok, r] = await api('/api/core/keys/' + encodeURIComponent(b.dataset.revoke), { method: 'DELETE' });
+  if (!ok) { alert(r.error || 'Could not revoke the key.'); b.disabled = false; return; }
+  await core();
+});
 function parseVal(raw, type) {
   if (type === 'string') return raw;
   if (type === 'boolean') return raw === 'true';
@@ -235,12 +271,17 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
   try {
     const role = $(panel + '-role').value;
     const scopes = [pack + ':' + role];
+    const name = $(panel + '-key-name').value.trim();
+    // one person = one key: a second key with the same name and role shows up twice in the trainer's lists
+    const twin = packKeys(pack).find((key) => key.name.toLowerCase() === name.toLowerCase() && key.scopes.includes(scopes[0]));
+    if (twin) throw new Error(`"${twin.name}" already has an active ${$(panel + '-role').selectedOptions[0].textContent} key `
+      + `(created ${day(twin.created)}). Revoke it below first if it was lost, or use a different name.`);
     if (pack === 'cold_chain' && role === 'publish') {
       scopes.push('knowledge:read', 'knowledge:write');
     }
     if (pack === 'cold_chain' && role === 'receive') scopes.push('ai:vision', 'ai:speech');
     const [ok, result] = await api('/api/core/keys', { method: 'POST', body: JSON.stringify({
-      tenant_id: organisation, name: $(panel + '-key-name').value.trim(), scopes,
+      tenant_id: organisation, name, scopes,
     }) });
     if (!ok) throw new Error(result.error || 'Could not create the key.');
     if (T() !== organisation) return;

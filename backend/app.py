@@ -635,13 +635,14 @@ SAFETY_STATIC = (BACKEND_DIR / "packs" / "safety_simulator" / "static").resolve(
 
 @app.get("/safety-simulator/{asset:path}")
 def safety_simulator_asset(asset: str):
-    """The simulator's own JavaScript (app, room player) and its vendored three.js. Only .js files inside the pack's
+    """The simulator's own JavaScript (app, room player), its vendored three.js and fonts. Only .js and .woff2 files inside the pack's
     static folder; room 3D models are NOT here - they need a key (/api/v1/packs/safety_simulator/rooms/.../files)."""
     f = (SAFETY_STATIC / asset).resolve()
-    if SAFETY_STATIC not in f.parents or f.suffix != ".js" or not f.is_file():
+    types = {".js": "text/javascript", ".woff2": "font/woff2"}     # scripts and the page's own fonts, nothing else
+    if SAFETY_STATIC not in f.parents or f.suffix not in types or not f.is_file():
         return Response(status_code=404)
     vendored = SAFETY_STATIC / "vendor" in f.parents   # versioned copy: cache it; our own files: always fresh
-    return FileResponse(f, media_type="text/javascript",
+    return FileResponse(f, media_type=types[f.suffix],
                         headers={"Cache-Control": "public, max-age=86400"} if vendored else NO_CACHE)
 
 
