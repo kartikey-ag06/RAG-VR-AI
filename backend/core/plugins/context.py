@@ -377,7 +377,13 @@ class ModuleContext:
         m = self.manifest
         if scope not in m.requires_scopes and scope not in m.provides_scopes:
             raise PolicyDenied(f"{self.module_id} did not declare scope {scope!r} in its manifest", 403)
-        return self.kernel.identity.require(request, scope)[0]
+        principal = self.kernel.identity.require(request, scope)[0]
+        if scope in {"ai:ask", "ai:vision", "ai:speech"}:
+            feature = scope.split(":", 1)[1]
+            setting = f"ai.{feature}_enabled"
+            if not self.kernel.config.get(setting, principal.tenant_id, self.module_id):
+                raise PolicyDenied(f"AI {feature} is disabled for {self.module_id} by the platform administrator", 403)
+        return principal
 
     def _user(self, request, scope):
         self.require(request, scope)

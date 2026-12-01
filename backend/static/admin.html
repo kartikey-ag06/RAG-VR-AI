@@ -20,8 +20,48 @@
   code, pre { background:#0b101c; border-radius:6px; padding:2px 6px; font-size:12px; } pre { padding:10px; overflow:auto; }
   .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
   .tokenbox { background:#14351f; border:1px solid var(--ok); border-radius:8px; padding:10px; margin-top:8px; display:none; word-break:break-all; }
+  .section-kicker { color:var(--accent); font-size:11px; text-transform:uppercase; letter-spacing:.12em; font-weight:700; margin-bottom:3px; }
+  .tenant-toolbar { display:grid; grid-template-columns:minmax(220px,1fr) auto; gap:14px; align-items:end; }
+  .tenant-toolbar label, .pack-field { display:flex; flex-direction:column; gap:5px; color:var(--muted); font-size:12px; }
+  .pack-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; margin-top:14px; }
+  .pack-card { border:1px solid var(--line); border-radius:12px; background:linear-gradient(145deg,#172138,#111827 70%); padding:15px; min-width:0; }
+  .pack-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+  .pack-title { font-size:15px; font-weight:700; }
+  .pack-id { color:var(--muted); font:11px/1.5 ui-monospace,Consolas,monospace; margin-top:2px; }
+  .pack-description { min-height:38px; margin:8px 0 12px; }
+  .pack-state { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:999px; padding:3px 8px; font-size:11px; }
+  .pack-switch { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .pack-switch input, .ai-toggle input { accent-color:var(--accent); width:17px; height:17px; }
+  .pack-divider { border:0; border-top:1px solid var(--line); margin:13px 0; }
+  .ai-title { font-size:12px; font-weight:700; margin-bottom:8px; }
+  .ai-toggles { display:flex; flex-wrap:wrap; gap:8px; }
+  .ai-toggle { display:flex; align-items:center; gap:6px; border:1px solid var(--line); padding:6px 8px; border-radius:8px; font-size:11px; }
+  .pack-model-settings { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .pack-actions { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px; }
+  button.danger { color:#ff9aa4; border-color:#743b47; background:#29151c; }
+  .pack-summary { color:var(--muted); font-size:12px; }
+  @media(max-width:620px) { .tenant-toolbar { grid-template-columns:1fr; } .pack-grid { grid-template-columns:1fr; } }
 </style>
 <link rel="stylesheet" href="/theme/vr-theme.css">
+<style>
+  main { width:100%; max-width:1200px; }
+  main .card { min-width:0; overflow-wrap:anywhere; }
+  main label, main input, main select, main button { min-width:0; max-width:100%; }
+  main select, main button { min-height:38px; }
+  main :is(select,button,input,a):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+  main .row { gap:10px; }
+  main .pack-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); }
+  main .pack-model-settings, main .form { grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); }
+  main .pack-field :is(select,input), main .tenant-toolbar select { width:100%; }
+  main :is(.pack-head,.pack-actions) { flex-wrap:wrap; }
+  main .pack-actions { justify-content:flex-start; }
+  main .pack-actions button { white-space:normal; }
+  main .pack-description { min-height:0; }
+  main :is(#config,#events,#users,#conns,[id$="-keys"]) { overflow-x:auto; }
+  main .org-access-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; margin:12px 0; }
+  main .org-access-grid label { display:grid; gap:5px; align-content:start; }
+  main .org-access-grid label:has(input[type="checkbox"]) { display:flex; align-items:center; }
+</style>
 <script src="/theme/vr-shell.js" defer></script>
 </head>
 <body>
@@ -46,20 +86,21 @@
     <div class="form" id="cform"></div>
     <div class="row" style="margin-top:8px"><button class="go" id="cadd">Save connector</button><span id="cmsg" class="muted"></span></div></div>
 
-  <div class="card"><h2>Organisation</h2>
-    <div class="row"><span class="muted">Show packs and settings for</span><select id="tenant"></select>
-      <span class="muted">(each organisation = one tenant; its data, switches and settings are separate)</span></div>
+  <div class="card"><div class="section-kicker">Platform control plane</div><h2>Organisations</h2>
+    <div class="tenant-toolbar"><label>Selected organisation<select id="tenant" disabled aria-describedby="tenant-status"><option value="">Loading organisations…</option></select></label>
+      <span class="muted">Each organisation has isolated data, use-case access, AI settings and members.</span></div>
+    <p id="tenant-status" class="muted" role="status"></p>
     <form id="tenant-create-form" class="row" style="margin-top:8px">
       <label>Organisation ID <input id="tenant-create-id" required maxlength="40" pattern="[a-z][a-z0-9\-]{1,39}" placeholder="receiving-pilot"></label>
       <label>Organisation name <input id="tenant-create-name" required maxlength="100"></label>
-      <button>Create organisation</button>
+      <button disabled>Create organisation</button>
     </form>
     <p id="tenant-create-message" class="muted" role="status"></p></div>
 
-  <div class="card"><h2>Packs &amp; capabilities</h2>
-    <div class="muted">Switch a feature on or off for the organisation above. Off = its pages, URLs and MCP tools disappear for
-      that organisation at once (no redeploy). Core features (search, answers, files, admin) can never be switched off.</div>
-    <div id="packs" style="margin-top:8px"></div></div>
+  <div class="card"><div class="section-kicker">Organisation entitlements</div><h2>Use cases &amp; AI capabilities</h2>
+    <div class="muted">Turn products on for this organisation, control its AI features and model preferences, or remove the product assignment. Removing access revokes product keys and member assignments; operational records remain available for audit.</div>
+    <div id="pack-overview" class="pack-summary" style="margin-top:10px"></div>
+    <div id="packs"></div></div>
 
   <div class="card" id="qsr-admin" hidden><h2>QSR opening audit pilot</h2>
     <p class="muted">Select an organisation above and enable QSR Franchise Opening Auditor in Packs. Use separate QSR access keys for each operator, reviewer and publisher.</p>
@@ -116,17 +157,17 @@
 <label>Organization ID <input id="org-id"></label>
 <button id="org-load">Load members and available roles</button>
 <pre id="org-directory"></pre>
-<label>Member name <input id="org-name"></label>
+<div class="org-access-grid"><label>Member name <input id="org-name"></label>
 <label>Member ID for updates <input id="org-member"></label>
 <label>Product IDs (comma separated) <input id="org-products"></label>
 <label>Product permissions (comma separated) <input id="org-roles" placeholder="cold_chain:receive"></label>
-<label><input type="checkbox" id="org-manager"> Organization administrator</label>
-<button id="org-create">Create member</button><button id="org-update">Update access</button>
-<button id="org-remove">Remove member</button>
+<label><input type="checkbox" id="org-manager"> Organization administrator</label></div>
+<div class="row"><button id="org-create">Create member</button><button id="org-update">Update access</button>
+<button id="org-remove">Remove member</button></div>
 <h3>Document access</h3><p><a href="/product-library">Open the member document library</a></p>
-<label>Document ID <input id="org-doc"></label>
+<div class="org-access-grid"><label>Document ID <input id="org-doc"></label>
 <label>Owner product <input id="org-owner"></label>
-<label>Share with products (comma separated) <input id="org-shared"></label>
+<label>Share with products (comma separated) <input id="org-shared"></label></div>
 <button id="org-share">Save document access</button><pre id="org-result" role="status"></pre></section>
 </main>
 <script>
@@ -134,46 +175,122 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 try { $('tok').value = localStorage.getItem('vr-admin-token') || ''; } catch {}
 const H = () => Object.assign({ 'Content-Type': 'application/json' }, $('tok').value ? { 'X-VR-Token': $('tok').value } : {});
-const api = async (u, o = {}) => { const r = await fetch(u, Object.assign({ cache: 'no-store', headers: H() }, o)); return [r.ok, await r.json().catch(() => ({}))]; };
+const api = async (u, o = {}) => {
+  try {
+    const r = await fetch(u, Object.assign({ cache: 'no-store', headers: H() }, o));
+    return [r.ok, await r.json().catch(() => ({})), r.status];
+  } catch {
+    return [false, {error: 'Could not reach the server. Try again.'}];
+  }
+};
 let types = {};
 const sectorPanels = [['qsr', 'qsr_opening'], ['cold-chain', 'cold_chain'], ['safety-simulator', 'safety_simulator']];
 
 async function load() {
+  const coreLoad = core();
   const [, st] = await api('/api/admin/status');
   $('status').innerHTML = `Storage: <b>${esc(st.storage)}</b> · embeddings: ${esc(st.embeddings)} · RBAC: ${st.rbac ? '<span class="ok">on</span>' : 'off'} ·
     this browser is ${st.admin ? '<span class="ok">admin</span>' : '<span class="warn">not admin (enter a token)</span>'}${st.protected ? '' : ' · <span class="warn">server not protected: set ADMIN_TOKEN on internet servers</span>'}`;
   $('users').innerHTML = st.users && st.users.length ? '<table><tr><th>Name</th><th>Role</th><th>Groups</th><th></th></tr>' + st.users.map((u) =>
     `<tr><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td>${esc((u.groups || []).join(', ') || '-')}</td><td><button data-deluser="${u.id}">Delete</button></td></tr>`).join('') + '</table>'
     : `<div class="muted">${st.admin ? 'No users yet.' : 'Sign in with an admin token to see users.'}</div>`;
-  const [, c] = await api('/api/connectors');
-  types = c.types;
-  $('conns').innerHTML = c.connectors.length ? '<table><tr><th>Name</th><th>Type</th><th>Last result</th><th></th></tr>' + c.connectors.map((x) =>
+  const [connectorsOK, c] = await api('/api/connectors');
+  types = c.types || {};
+  $('conns').innerHTML = (c.connectors || []).length ? '<table><tr><th>Name</th><th>Type</th><th>Last result</th><th></th></tr>' + c.connectors.map((x) =>
     `<tr><td>${esc(x.name)}</td><td>${esc(types[x.type] ? types[x.type].label : x.type)}</td><td class="muted">${esc(x.last_result || '-')}</td>
      <td class="row"><button data-test="${x.id}">${x.type === 'folder' ? 'Sync now' : 'Send test'}</button><button data-delconn="${x.id}">Delete</button></td></tr>`).join('') + '</table>'
-    : '<div class="muted">No connectors yet.</div>';
-  if (!$('ctype').options.length) {
+    : '<div class="muted">' + (connectorsOK ? 'No connectors yet.' : 'Connectors are unavailable.') + '</div>';
+  {
+    const previous = $('ctype').value;
     $('ctype').innerHTML = Object.entries(types).map(([k, v]) => `<option value="${k}" ${v.planned ? 'disabled' : ''}>${esc(v.label)}${v.planned ? ' - coming (needs credentials)' : ''}</option>`).join('');
+    if (types[previous] && !types[previous].planned) $('ctype').value = previous;
+    $('ctype').disabled = $('cadd').disabled = !Object.values(types).some((type) => !type.planned);
     form();
   }
-  if (st.admin) await core();
-  else for (const [panel] of sectorPanels) $(panel + '-admin').hidden = true;
-  $('mcp').textContent = JSON.stringify({ mcpServers: { "vr-rag": { type: "http", url: location.origin + '/mcp', headers: st.mcp.token_required ? { Authorization: 'Bearer <MCP_TOKEN>' } : undefined } } }, null, 2);
+  await coreLoad;
+  $('mcp').textContent = JSON.stringify({ mcpServers: { "vr-rag": { type: "http", url: location.origin + '/mcp', headers: st.mcp?.token_required ? { Authorization: 'Bearer <MCP_TOKEN>' } : undefined } } }, null, 2);
 }
 const T = () => $('tenant').value || 'default';
 const badge = (st) => st === 'loaded' ? '<span class="ok">loaded</span>' : `<span class="bad">${esc(st)}</span>`;
+const settingScope = (tenant, pack) => `tenant:${tenant}:module:${pack}`;
+function renderUseCases(packs, values, schema) {
+  const tenantScope = `tenant:${T()}`;
+  const effective = (pack, key) => {
+    const moduleValue = values[settingScope(T(), pack) + '|' + key];
+    const tenantValue = values[tenantScope + '|' + key];
+    const globalValue = values['global|' + key];
+    return moduleValue ?? tenantValue ?? globalValue ?? schema[key]?.default;
+  };
+  const useCases = (packs || []).filter((item) => item.kind === 'pack');
+  const active = useCases.filter((item) => item.enabled && item.state === 'loaded').length;
+  $('pack-overview').textContent = `${active} of ${useCases.length} use cases active · Settings apply only to ${T()}`;
+  $('packs').className = 'pack-grid';
+  $('packs').innerHTML = useCases.length ? useCases.map((m) => {
+    const disabled = m.state !== 'loaded' || m.broken;
+    const aiControls = [['ask', 'Text AI'], ['vision', 'Vision AI'], ['speech', 'Speech AI']].map(([feature, label]) => {
+      const setting = `ai.${feature}_enabled`;
+      return `<label class="ai-toggle"><input type="checkbox" data-ai-setting="${setting}" data-ai-pack="${esc(m.id)}" ${effective(m.id, setting) !== false ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${label}</label>`;
+    }).join('');
+    const provider = effective(m.id, 'ai.provider') || '';
+    const chatModel = effective(m.id, 'ai.chat_model') || '';
+    const visionModel = effective(m.id, 'ai.vision_model') || '';
+    return `<article class="pack-card" data-pack-card="${esc(m.id)}">
+      <div class="pack-head"><div><div class="pack-title">${esc(m.name)}</div><div class="pack-id">${esc(m.id)} · ${esc(m.version || 'built-in')}</div></div>
+        <label class="pack-switch"><input type="checkbox" data-pack="${esc(m.id)}" ${m.enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${m.enabled ? 'Enabled' : 'Off'}</label></div>
+      <div class="pack-description muted">${esc(m.description || 'Organisation-specific product access and settings.')}</div>
+      <div class="pack-state">${badge(m.state)}${m.enabled ? ' · available to this organisation' : ' · hidden for this organisation'}</div>
+      ${m.error ? `<div class="bad" style="margin-top:8px">${esc(m.error)}</div>` : ''}
+      ${m.last_error ? `<div class="warn" style="margin-top:8px">Listener issue: ${esc(m.last_error.error)}</div>` : ''}
+      <hr class="pack-divider"><div class="ai-title">AI capabilities</div><div class="ai-toggles">${aiControls}</div>
+      <div class="pack-model-settings">
+        <label class="pack-field">AI provider<select data-ai-model="ai.provider" ${disabled ? 'disabled' : ''}>
+          ${[['','Inherited / automatic'],['groq','Groq'],['grok','xAI Grok'],['bedrock','Amazon Bedrock'],['foundry','Azure AI Foundry']].map(([v,l]) => `<option value="${v}" ${provider === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label>
+        <label class="pack-field">Chat model<input data-ai-model="ai.chat_model" value="${esc(chatModel)}" placeholder="Automatic / inherited" ${disabled ? 'disabled' : ''}></label>
+        <label class="pack-field">Vision model<input data-ai-model="ai.vision_model" value="${esc(visionModel)}" placeholder="Automatic / inherited" ${disabled ? 'disabled' : ''}></label>
+      </div>
+      <div class="pack-actions"><button data-pack-config-save="${esc(m.id)}" ${disabled ? 'disabled' : ''}>Save AI settings</button>
+        <button class="danger" data-remove-pack="${esc(m.id)}" data-pack-name="${esc(m.name)}">Remove from organisation</button></div>
+      <div class="muted" style="margin-top:8px">AI model fields can be left blank to inherit the organisation or server default.</div>
+    </article>`;
+  }).join('') : '<div class="muted">No use cases are available on this server.</div>';
+}
+let coreRequest = 0;
 async function core() {
-  const [okT, t] = await api('/api/core/tenants');
-  if (!okT) { $('packs').innerHTML = '<div class="muted">Needs an admin token.</div>'; return; }
+  const request = ++coreRequest;
+  const tenant = $('tenant');
+  const createButton = $('tenant-create-form').querySelector('button');
+  const [okT, t, status] = await api('/api/core/tenants');
+  if (request !== coreRequest) return;
+  if (!okT || !t.tenants?.length) {
+    tenant.disabled = createButton.disabled = true;
+    tenant.replaceChildren(new Option('No organisations available', ''));
+    $('tenant-status').textContent = status === 401 || status === 403
+      ? 'Enter a valid platform admin token above and click Use to load organisations.'
+      : (t.error || 'No organisations loaded. Click Use to try again.');
+    for (const id of ['packs', 'pack-overview', 'config', 'events']) $(id).textContent = '';
+    for (const [panel] of sectorPanels) {
+      $(panel + '-admin').hidden = true;
+      $(panel + '-secret').textContent = '';
+    }
+    return;
+  }
   const cur = T();
-  $('tenant').innerHTML = t.tenants.map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.name || x.id)} (${esc(x.id)})</option>`).join('');
-  const [, p] = await api('/api/core/packs?tenant_id=' + encodeURIComponent(T()));
-  $('packs').innerHTML = '<table><tr><th>Module</th><th>Kind</th><th>Version</th><th>State</th><th>Listens to</th><th>MCP tools</th><th>On</th></tr>' +
-    (p.packs || []).map((m) => `<tr><td><b>${esc(m.name)}</b><div class="muted">${esc(m.description || '')}${m.legacy ? ' · old code (being moved)' : ''}</div>
-      ${m.error ? `<div class="bad">${esc(m.error)}</div>` : ''}${m.last_error ? `<div class="warn">last listener error: ${esc(m.last_error.error)}</div>` : ''}</td>
-      <td>${esc(m.kind || '')}</td><td>${esc(m.version || '-')}</td><td>${badge(m.state)}</td>
-      <td class="muted">${esc((m.subscribes || []).join(', ') || '-')}</td><td class="muted">${esc((m.mcp_tools || []).join(', ') || '-')}</td>
-      <td><input type="checkbox" data-pack="${esc(m.id)}" ${m.enabled ? 'checked' : ''} ${m.state !== 'loaded' || m.broken ? 'disabled' : ''}></td></tr>`).join('') + '</table>';
-  const [, k] = await api('/api/core/keys?tenant_id=' + encodeURIComponent(T()));
+  tenant.replaceChildren(...t.tenants.map((entry) => new Option(
+    `${entry.name || entry.id} (${entry.id})`, entry.id, false, entry.id === cur,
+  )));
+  tenant.disabled = createButton.disabled = false;
+  $('tenant-status').textContent = '';
+  const org = T();
+  const query = '?tenant_id=' + encodeURIComponent(org);
+  const [[packsOK, p], [configOK, c], [, k], [, ev]] = await Promise.all([
+    api('/api/core/packs' + query), api('/api/core/config' + query),
+    api('/api/core/keys' + query), api('/api/core/events' + query + '&limit=15'),
+  ]);
+  if (request !== coreRequest || T() !== org) return;
+  const vals = {}; (c.values || []).forEach((v) => { vals[v.scope + '|' + v.key] = v.value; });
+  if (packsOK && configOK) renderUseCases(p.packs || [], vals, c.schema || {});
+  else $('packs').textContent = p.error || c.error || 'Could not load use case settings.';
   orgKeys = k.keys || [];
   for (const [panel, pack] of sectorPanels) {
     const module = (p.packs || []).find((entry) => entry.id === pack);
@@ -181,16 +298,14 @@ async function core() {
     $(panel + '-key-form').querySelector('button').disabled = !module?.enabled || module.state !== 'loaded';
     showPackKeys(panel, pack);
   }
-  const [, c] = await api('/api/core/config?tenant_id=' + encodeURIComponent(T()));
-  const vals = {}; (c.values || []).forEach((v) => { vals[v.scope + '|' + v.key] = v.value; });
   const shown = (v) => v === undefined ? '' : (typeof v === 'string' ? v : JSON.stringify(v));
   $('config').innerHTML = '<table><tr><th>Setting</th><th>Default</th><th>Global</th><th>This organisation</th><th></th></tr>' +
-    Object.entries(c.schema || {}).filter(([k]) => !k.startsWith('prompts.')).map(([k, sp]) => `<tr><td><code>${esc(k)}</code><div class="muted">${esc(sp.description || '')} (${esc(sp.type)})</div></td>
+    Object.entries(c.schema || {}).filter(([k]) => !k.startsWith('prompts.') &&
+      !['ai.provider','ai.chat_model','ai.vision_model','ai.ask_enabled','ai.vision_enabled','ai.speech_enabled'].includes(k)).map(([k, sp]) => `<tr><td><code>${esc(k)}</code><div class="muted">${esc(sp.description || '')} (${esc(sp.type)})</div></td>
       <td class="muted">${esc(shown(sp.default))}</td><td class="muted">${esc(shown(vals['global|' + k]))}</td>
       <td><input data-cfg="${esc(k)}" data-type="${esc(sp.type)}" value="${esc(shown(vals['tenant:' + T() + '|' + k]))}" style="width:100%"></td>
       <td class="row"><button data-cfgsave="${esc(k)}">Save</button><button data-cfgreset="${esc(k)}">Reset</button></td></tr>`).join('') + '</table>' +
     '<div class="muted" style="margin-top:6px">Prompt texts (<code>prompts.*</code>) are edited through the API: PUT /api/core/config.</div>';
-  const [, ev] = await api('/api/core/events?limit=15&tenant_id=' + encodeURIComponent(T()));
   $('events').innerHTML = `<div class="muted">delivered ${ev.stats ? ev.stats.delivered : 0} · failed ${ev.stats ? ev.stats.failed : 0} · dropped ${ev.stats ? ev.stats.dropped : 0}</div>` +
     ((ev.events || []).length ? '<table><tr><th>When</th><th>Event</th><th>From</th><th>Details</th></tr>' + ev.events.map((e) =>
       `<tr><td class="muted">${new Date(e.ts * 1000).toLocaleTimeString()}</td><td>${esc(e.name)}</td><td class="muted">${esc(e.source)}</td>
@@ -236,7 +351,12 @@ function parseVal(raw, type) {
   return JSON.parse(raw);
 }
 $('tenant').onchange = () => {
+  $('packs').textContent = 'Loading use cases…';
+  $('pack-overview').textContent = '';
+  $('config').textContent = '';
+  $('events').textContent = '';
   for (const [panel] of sectorPanels) {
+    $(panel + '-admin').hidden = true;
     $(panel + '-secret').textContent = '';
     $(panel + '-secret').style.display = 'none';
     $(panel + '-message').textContent = '';
@@ -299,6 +419,14 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
   finally { await core(); }
 };
 document.addEventListener('change', async (e) => {
+  const ai = e.target.closest('[data-ai-setting]');
+  if (ai) {
+    const [ok, r] = await api('/api/core/config', { method: 'PUT', body: JSON.stringify({
+      key: ai.dataset.aiSetting, value: ai.checked, tenant_id: T(), module: ai.dataset.aiPack,
+    }) });
+    if (!ok) { alert(r.error || 'Could not update the AI capability.'); core(); }
+    return;
+  }
   const t = e.target.closest('[data-pack]');
   if (!t) return;
   const [ok, r] = await api(`/api/core/tenants/${encodeURIComponent(T())}/packs/${t.dataset.pack}`, { method: 'PUT', body: JSON.stringify({ enabled: t.checked }) });
@@ -306,6 +434,39 @@ document.addEventListener('change', async (e) => {
   core();
 });
 document.addEventListener('click', async (e) => {
+  const savePack = e.target.closest('[data-pack-config-save]');
+  if (savePack) {
+    const card = savePack.closest('[data-pack-card]');
+    const pack = savePack.dataset.packConfigSave;
+    const org = T();
+    savePack.disabled = true;
+    try {
+      for (const input of card.querySelectorAll('[data-ai-model]')) {
+        const [ok, result] = await api('/api/core/config', { method: 'PUT', body: JSON.stringify({
+          key: input.dataset.aiModel, value: input.value.trim(), tenant_id: org, module: pack,
+        }) });
+        if (!ok) throw new Error(result.error || `Could not save ${input.dataset.aiModel}.`);
+      }
+      $('tenant-create-message').textContent = `AI settings saved for ${pack} in ${org}.`;
+      await core();
+    } catch (error) { $('tenant-create-message').textContent = error.message; }
+    finally { savePack.disabled = false; }
+    return;
+  }
+  const removePack = e.target.closest('[data-remove-pack]');
+  if (removePack) {
+    const org = T();
+    const name = removePack.dataset.packName;
+    if (!confirm(`Remove ${name} from ${org}? This disables the use case, revokes its product keys and removes its member assignments. Historical records are retained.`)) return;
+    removePack.disabled = true;
+    try {
+      const [ok, result] = await api(`/api/core/tenants/${encodeURIComponent(org)}/packs/${encodeURIComponent(removePack.dataset.removePack)}`, { method: 'DELETE' });
+      if (!ok) throw new Error(result.error || 'Could not remove the use case.');
+      $('tenant-create-message').textContent = `${name} access removed from ${org}. Historical records were retained.`;
+      await core();
+    } catch (error) { $('tenant-create-message').textContent = error.message; removePack.disabled = false; }
+    return;
+  }
   const s = e.target.closest('[data-cfgsave],[data-cfgreset]');
   if (!s) return;
   const key = s.dataset.cfgsave || s.dataset.cfgreset;
@@ -321,7 +482,7 @@ document.addEventListener('click', async (e) => {
 });
 function form() {
   const t = types[$('ctype').value];
-  $('cform').innerHTML = t.fields.map((f) => `<label>${esc(f.label)}<input data-f="${f.name}" ${f.secret ? 'type="password"' : ''}></label>`).join('');
+  $('cform').innerHTML = (t?.fields || []).map((f) => `<label>${esc(f.label)}<input data-f="${f.name}" ${f.secret ? 'type="password"' : ''}></label>`).join('');
 }
 $('ctype').onchange = form;
 $('save').onclick = () => { try { localStorage.setItem('vr-admin-token', $('tok').value); } catch {} load(); };

@@ -138,6 +138,9 @@ MODULES = SERVICES.get("modules")         # feature modules + on/off per tenant 
 CONFIG.declare("storage.evidence_enabled", "boolean", True, "Allow this product to store inspection photos")
 CONFIG.declare("ai.vision_model", "string", "", "Vision model for reading product labels")
 CONFIG.declare("ai.chat_model", "string", "", "Chat model for this scope; empty = choose automatically")
+CONFIG.declare("ai.ask_enabled", "boolean", True, "Allow this product to use AI text answers")
+CONFIG.declare("ai.vision_enabled", "boolean", True, "Allow this product to use AI image analysis")
+CONFIG.declare("ai.speech_enabled", "boolean", True, "Allow this product to use AI speech transcription")
 CONFIG.declare("ai.provider", "string", "", "AI provider: '', 'groq', 'grok', 'bedrock', or 'foundry'",
                choices=("", "groq", "grok", "bedrock", "foundry"))
 CONFIG.declare("ai.region", "string", "", "Cloud region for AI provider (e.g. us-east-1, ap-south-1)")
