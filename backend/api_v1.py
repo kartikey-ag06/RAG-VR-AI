@@ -323,9 +323,9 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
         can_vision = ai.supports("vision") if ai is not None else bool(p and p["name"] == "groq")
         if vision and can_vision:
             try:
-                vis = bool(vision["status"]().get("available"))
-            except Exception:
-                vis = False
+                vis = bool(vision["cached_available"]())
+            except (KeyError, OSError):
+                pass
         return {"api": "v1", "ok": True, "ai": bool(p), "provider": p["name"] if p else "",
                 "photo": vis, "documents": sum(1 for d in snap["index"]["docs"] if doc_tenant(d) == current_tenant()),
                 "index_version": snap["version"],

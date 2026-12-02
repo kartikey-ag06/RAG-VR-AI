@@ -1,4 +1,5 @@
 """Resolve HTTP tenant and product access before routing."""
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -15,7 +16,9 @@ class TenantContext:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         try:
-            principal, user = self.identity.resolve_http(Request(scope))
+            # Credential verification can wait on PostgreSQL. Keep the ASGI loop
+            # free to serve other requests while it runs.
+            principal, user = await run_in_threadpool(self.identity.resolve_http, Request(scope))
             tenant = principal.tenant_id
             scope["resolved_tenant"] = tenant
             scope["product_memberships"] = (user or {}).get("products")

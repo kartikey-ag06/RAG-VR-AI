@@ -68,6 +68,11 @@ def register(app, provider, get_key, list_models, root, auth=None, spend=None, a
         p = provider()
         return bool(p and p["name"] == "groq")
 
+    def cached_available():
+        """Read the local capability snapshot without waiting for model discovery."""
+        return bool(cache["model"] or
+                    (override.exists() and override.read_text(encoding="utf-8").strip()))
+
     def call(image, system, user, max_tokens=700):
         if not _supports_vision():
             raise RuntimeError("Photo questions need a Groq key (gsk_...) in grok_api_key.txt")
@@ -175,4 +180,5 @@ def register(app, provider, get_key, list_models, root, auth=None, spend=None, a
         return content
 
     # Internal clients share server-selected models and metering.
-    return {"describe": describe, "check": check, "status": vision_status, "read_image": read_image}
+    return {"describe": describe, "check": check, "status": vision_status,
+            "cached_available": cached_available, "read_image": read_image}

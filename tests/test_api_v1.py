@@ -83,6 +83,18 @@ def test_style_rules():
 
 
 # ---------------------------------------------------------------- /api/v1 without AI
+def test_health_uses_cached_vision_capability(monkeypatch):
+    monkeypatch.setattr(backend.AI, "supports", lambda cap: cap == "vision")
+    monkeypatch.setitem(backend.VISION, "cached_available", lambda: True)
+
+    def remote_lookup():
+        pytest.fail("Health must not call the provider's live vision status")
+
+    monkeypatch.setitem(backend.VISION, "status", remote_lookup)
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200 and response.json()["photo"] is True
+
+
 def test_health_and_documents():
     h = client.get("/api/v1/health").json()
     assert h["api"] == "v1" and h["documents"] >= 1 and h["doors"]["mcp"] == "/mcp"
