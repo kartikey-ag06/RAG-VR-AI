@@ -1,0 +1,146 @@
+name: Testing PostgreSQL RLS rollout
+on:
+  push:
+    branches: [codex/testing-db-rls-cutover]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-refs/heads/main
+  cancel-in-progress: false
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    environment: testing
+    timeout-minutes: 12
+    steps:
+      - uses: appleboy/ssh-action@v1
+        env:
+          APP_DIR: ${{ vars.APP_DIR || '/home/azureuser/app' }}
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: APP_DIR,DATABASE_URL_DIRECT
+          command_timeout: 9m
+          script: |
+            set -eu
+            cd "$APP_DIR"
+            image=$(docker compose ps app --format '{{.Image}}')
+            case "$image" in
+              *:9340d0542cb2fa4aeee54f4ea63a3f96bba962cf|*:c34ad017081733b1ed1e6496df60c598ab9ecc94) ;;
+              *) echo "Unexpected testing image"; exit 1 ;;
+            esac
+            curl --fail --silent --max-time 5 http://127.0.0.1:8080/healthz >/dev/null
+            test -n "$DATABASE_URL_DIRECT"
+            umask 077
+            backup=$(mktemp .env.rls-rollback.XXXXXX)
+            cp .env "$backup"
+            policy_applied=0
+            app_changed=0
+            finish() {
+              rc=$?
+              trap - EXIT
+              if [ "$rc" -ne 0 ]; then
+                if [ "$app_changed" -eq 1 ]; then
+                  cp "$backup" .env
+                  docker compose up -d --no-deps app || true
+                fi
+                if [ "$policy_applied" -eq 1 ]; then
+                  docker compose run --rm --no-deps -T -e DATABASE_URL_DIRECT app python - <<'PY'
+            import os,psycopg
+            with psycopg.connect(os.environ['DATABASE_URL_DIRECT'],connect_timeout=10) as c:
+                c.execute("SET LOCAL lock_timeout = '8s'")
+                c.execute("ALTER TABLE public.events DISABLE ROW LEVEL SECURITY; ALTER TABLE public.events NO FORCE ROW LEVEL SECURITY; ALTER TABLE public.app_data DISABLE ROW LEVEL SECURITY; ALTER TABLE public.app_data NO FORCE ROW LEVEL SECURITY;")
+            PY
+                fi
+              fi
+              rm -f "$backup"
+              exit "$rc"
+            }
+            trap finish EXIT
+            restricted=$(docker compose run --rm --no-deps -T -e DATABASE_URL_DIRECT app python - <<'PY'
+            import os,secrets,json,sys
+            import psycopg
+            from psycopg import sql
+            from psycopg.conninfo import conninfo_to_dict,make_conninfo
+            from urllib.parse import urlsplit,urlunsplit
+            runtime=os.environ['DATABASE_URL']
+            direct=os.environ.get('DATABASE_URL_DIRECT')
+            if not direct or conninfo_to_dict(runtime)['dbname']!=conninfo_to_dict(direct)['dbname']:
+                raise SystemExit('Separate migration URL is required')
+            a=conninfo_to_dict(runtime);d=conninfo_to_dict(direct)
+            if a['host'].replace('-pooler.','.')!=d['host']:
+                raise SystemExit('Migration URL must target the same database directly')
+            role='ragvr_testing_runtime'
+            with psycopg.connect(direct,connect_timeout=10) as c, c.cursor() as q:
+                q.execute("select count(*) from app_data where tenant_id=%s and id=%s",('cold-release-1796028451043','b6dd5392-3f8f-518e-b161-5df8dcc4f036'))
+                if not q.fetchone()[0]: raise SystemExit('Known testing pilot missing')
+                q.execute('select rolname from pg_roles where rolname=%s',(role,))
+                if q.fetchone(): raise SystemExit('Runtime role already exists; inspect before retrying')
+                password=secrets.token_hex(32)
+                q.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT PASSWORD {}').format(sql.Identifier(role),sql.Literal(password)))
+                q.execute('GRANT USAGE ON SCHEMA public TO ragvr_testing_runtime')
+                q.execute('GRANT SELECT ON public.schema_migrations TO ragvr_testing_runtime')
+                q.execute('GRANT SELECT, INSERT, UPDATE, DELETE ON public.docs, public.doc_texts, public.chunks, public.revisions, public.events, public.app_data, public.ai_usage_daily, public.ai_ledger, public.core_event_queue TO ragvr_testing_runtime')
+                q.execute('GRANT USAGE ON SEQUENCE public.events_id_seq, public.ai_ledger_id_seq, public.core_event_queue_id_seq TO ragvr_testing_runtime')
+                q.execute("SELECT has_schema_privilege(%s,'public','CREATE')",(role,))
+                if q.fetchone()[0]: raise SystemExit('Runtime role inherited schema CREATE')
+            parts=urlsplit(runtime)
+            host=parts.netloc.rsplit('@',1)[-1]
+            restricted=urlunsplit(parts._replace(netloc=role+':'+password+'@'+host))
+            with psycopg.connect(restricted,connect_timeout=15) as c,c.cursor() as q:
+                q.execute('SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user')
+                if q.fetchone()!=(role,False,False): raise SystemExit('Restricted login check failed')
+            print(restricted)
+            PY
+            )
+            case "$restricted" in postgresql://*|postgres://*) ;; *) echo 'No valid restricted URL'; exit 1 ;; esac
+            docker compose run --rm --no-deps -T -e DATABASE_URL_DIRECT app python - <<'PY'
+            import os,psycopg
+            with psycopg.connect(os.environ['DATABASE_URL_DIRECT'],connect_timeout=10) as c:
+                c.execute("SET LOCAL lock_timeout = '8s'")
+                c.execute("ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;\nALTER TABLE public.events FORCE ROW LEVEL SECURITY;\nDROP POLICY IF EXISTS rag_tenant ON public.events;\nCREATE POLICY rag_tenant ON public.events USING (tenant_id = current_setting('rag.tenant_id', true)) WITH CHECK (tenant_id = current_setting('rag.tenant_id', true));\nALTER TABLE public.app_data ENABLE ROW LEVEL SECURITY;\nALTER TABLE public.app_data FORCE ROW LEVEL SECURITY;\nDROP POLICY IF EXISTS rag_tenant ON public.app_data;\nCREATE POLICY rag_tenant ON public.app_data USING (tenant_id = current_setting('rag.tenant_id', true)) WITH CHECK (tenant_id = current_setting('rag.tenant_id', true));")
+            PY
+            policy_applied=1
+            tmp=$(mktemp .env.rls.XXXXXX)
+            { grep -vE '^(DATABASE_URL|DATABASE_URL_DIRECT|VR_RAG_RESTRICTED_DB_RUNTIME)=' .env || true; printf 'DATABASE_URL=%s\nVR_RAG_RESTRICTED_DB_RUNTIME=1\n' "$restricted"; } > "$tmp"
+            mv "$tmp" .env
+            app_changed=1
+            docker compose up -d --no-deps app
+            healthy=0
+            for i in $(seq 1 45); do
+              if curl --fail --silent --max-time 4 http://127.0.0.1:8080/healthz >/dev/null; then healthy=1; break; fi
+              sleep 4
+            done
+            test "$healthy" -eq 1
+            docker compose exec -T app python - <<'PY'
+            import os
+            import psycopg
+            from psycopg.errors import InsufficientPrivilege
+            with psycopg.connect(os.environ['DATABASE_URL'],connect_timeout=10,autocommit=True) as c:
+                with c.cursor() as q:
+                    q.execute("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")
+                    assert q.fetchone()==('ragvr_testing_runtime',False,False)
+                    q.execute("SELECT count(*) FROM pg_class WHERE oid IN ('public.app_data'::regclass,'public.events'::regclass) AND relrowsecurity AND relforcerowsecurity")
+                    assert q.fetchone()==(2,)
+                    for table in ('app_data','events'):
+                        q.execute('SELECT count(*) FROM '+table)
+                        assert q.fetchone()==(0,)
+                with c.transaction(), c.cursor() as q:
+                    q.execute("SELECT set_config('rag.tenant_id',%s,true)",('cold-release-1796028451043',))
+                    q.execute("SELECT 1 FROM app_data WHERE id=%s",('b6dd5392-3f8f-518e-b161-5df8dcc4f036',))
+                    assert q.fetchone()==(1,)
+                    q.execute("SELECT count(*) FROM app_data WHERE tenant_id<>current_setting('rag.tenant_id')")
+                    assert q.fetchone()==(0,)
+                for statement in ("INSERT INTO app_data(tenant_id,kind,id,data) VALUES ('default','rls_smoke','probe','{}')","INSERT INTO events(tenant_id,data) VALUES ('default','{}')"):
+                    try:
+                        with c.transaction(),c.cursor() as q:
+                            q.execute("SELECT set_config('rag.tenant_id','rls-smoke-foreign',true)")
+                            q.execute(statement)
+                            raise AssertionError("Cross-tenant insert succeeded")
+                    except InsufficientPrivilege:
+                        pass
+            print('Restricted runtime, FORCE RLS, own-tenant read and cross-tenant denial verified')
+            PY
