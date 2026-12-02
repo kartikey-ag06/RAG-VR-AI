@@ -494,8 +494,8 @@ async function walk(item) {
   const view = clear();
   tabs("today");
   const stations = item.standards.stations;
-  let here = Math.max(0, stations.findIndex((s) => !item.observations[s.id]));
-  if (here === -1 || stations.every((s) => item.observations[s.id])) here = stations.length;
+  let here = stations.findIndex((s) => !item.observations[s.id]?.length);
+  if (here === -1) here = stations.length;
   let answer = null, stream = null, torch = false;
   const pending = new Set((await outbox.all()).filter((e) => e.opening === item.id && e.kind === "photo").map((e) => e.station));
   if (view !== viewRevision) return;
@@ -527,8 +527,14 @@ async function walk(item) {
       const atts = item.observations[s.id] || [];
       const last = atts[atts.length - 1];
       const b = t("button", String(i + 1), pending.has(s.id) ? "queued" : !last ? "" : last.result === "passed" ? "done" : "fail");
-      b.title = s.name; b.type = "button";
-      if (i === here) b.classList.add("here");
+      const status = pending.has(s.id) ? "Photo queued" : !last ? "Needs a photo" : last.result === "passed" ? "Passed" : "Needs correction";
+      b.title = s.name + " · " + status;
+      b.setAttribute("aria-label", b.title);
+      b.type = "button";
+      if (i === here) {
+        b.classList.add("here");
+        b.setAttribute("aria-current", "step");
+      }
       b.addEventListener("click", () => { here = i; answer = null; draw(); });
       return b;
     }));
@@ -546,7 +552,7 @@ async function walk(item) {
     const answerBox = answerControl(s, (v) => { answer = v; shoot.disabled = v === null || v === ""; });
     shoot.addEventListener("click", () => capture(s, shoot));
     // the result of the last photo comes first: on a phone it must be visible without scrolling
-    fill(sheet, result || null, t("p", `Station ${here + 1} of ${stations.length}`, "n"), t("h2", s.name), t("p", s.prompt),
+    fill(sheet, result || null, t("p", `${item.store?.name || session.store.name} · Station ${here + 1} of ${stations.length}`, "n"), t("h2", s.name), t("p", s.prompt),
       t("p", item.expected[s.id], "small"), answerBox, shoot,
       session.can.manual ? button("What does the manual say?", () => manual(s)) : null);
     if (result) sheet.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

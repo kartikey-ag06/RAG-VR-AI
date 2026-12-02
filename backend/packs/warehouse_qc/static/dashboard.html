@@ -38,6 +38,11 @@
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
   .row input[type=text] { flex:1 1 240px; }
   table { width:100%; border-collapse: collapse; }
+  #lots-box { overflow-x:auto; }
+  .grid > div { min-width:0; }
+  .lot-filters label { display:grid; gap:4px; flex:1 1 150px; }
+  .lot-filters input, .lot-filters select { min-width:0; min-height:44px; width:100%; }
+  #release-form textarea { width:100%; min-height:72px; font:inherit; }
   th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:middle; }
   th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
   tr:last-child td { border-bottom:none; }
@@ -84,7 +89,17 @@
   <div class="grid">
     <div>
       <section class="card">
-        <h2>Lots &amp; Quarantine Status <small>GET /api/v1/packs/warehouse_qc/lots</small></h2>
+        <h2>Find a lot</h2>
+        <div class="row lot-filters">
+          <label>Lot ID<input id="lot-search" type="text" autocomplete="off"></label>
+          <label>Status<select id="lot-status"><option value="">All lots</option><option value="quarantined">On hold</option><option value="active">Active</option></select></label>
+        </div>
+        <form id="release-form" hidden>
+          <h3 id="release-title"></h3>
+          <label for="release-note">Reason for release</label>
+          <textarea id="release-note" required maxlength="300"></textarea>
+          <div class="row"><button class="go" type="submit">Confirm release</button><button id="cancel-release" type="button">Cancel</button></div>
+        </form>
         <div id="lots-box"><div class="empty">Loading lots...</div></div>
       </section>
 
@@ -206,7 +221,12 @@ async function previewCitation(c) {
   }
 }
 
+let currentLots = [];
+let releaseId = null;
+let refreshRevision = 0;
+
 async function refreshAll() {
+  const revision = ++refreshRevision;
   const banner = document.getElementById('disabled-banner');
   banner.style.display = 'none';
   try {
@@ -214,6 +234,7 @@ async function refreshAll() {
       api('/api/v1/packs/warehouse_qc/summary'),
       api('/api/v1/packs/warehouse_qc/lots'),
     ]);
+    if (revision !== refreshRevision) return;
     document.getElementById('s-quarantined').textContent = String(sum.quarantined_count ?? 0);
     document.getElementById('s-total-q').textContent = String(sum.total_questions ?? 0);
     document.getElementById('s-status').textContent = 'Enabled';
@@ -237,47 +258,12 @@ async function refreshAll() {
       }
     }
 
-    const lots = lotsRes.lots || [];
-    const lotsBox = document.getElementById('lots-box');
-    lotsBox.innerHTML = '';
-    if (!lots.length) {
-      lotsBox.innerHTML = '<div class="empty">No lots tracked yet. Use the QC Agent panel to quarantine a lot.</div>';
-      return;
-    }
-    const tbl = document.createElement('table');
-    tbl.innerHTML = '<thead><tr><th>Lot</th><th>Status</th><th>Reason / Severity</th><th>Actor</th><th>Action</th></tr></thead>';
-    const tbody = document.createElement('tbody');
-    for (const lot of lots) {
-      const tr = document.createElement('tr');
-      const tdId = document.createElement('td');
-      tdId.textContent = lot.lot_id || '';
-      const tdSt = document.createElement('td');
-      const stBadge = document.createElement('span');
-      const isQ = lot.status === 'quarantined';
-      stBadge.className = 'badge ' + (isQ ? 'bad' : 'ok');
-      stBadge.textContent = lot.status || 'active';
-      tdSt.appendChild(stBadge);
-      const tdReason = document.createElement('td');
-      tdReason.textContent = (lot.reason || '-') + (lot.severity ? ` (${lot.severity})` : '');
-      const tdActor = document.createElement('td');
-      const ts = lot.updated_at ? new Date(lot.updated_at * 1000).toLocaleTimeString() : '';
-      tdActor.textContent = `${lot.actor || '-'} ${ts ? '· ' + ts : ''}`;
-      const tdAct = document.createElement('td');
-      if (isQ) {
-        const btn = document.createElement('button');
-        btn.className = 'go';
-        btn.textContent = 'Release Lot';
-        btn.onclick = () => releaseLot(lot.lot_id);
-        tdAct.appendChild(btn);
-      } else {
-        tdAct.textContent = '—';
-      }
-      tr.append(tdId, tdSt, tdReason, tdActor, tdAct);
-      tbody.appendChild(tr);
-    }
-    tbl.appendChild(tbody);
-    lotsBox.appendChild(tbl);
+    currentLots = lotsRes.lots || [];
+    renderLots();
   } catch (e) {
+    if (revision !== refreshRevision) return;
+    currentLots = [];
+    renderLots();
     if (e.status === 404 || e.status === 403) {
       document.getElementById('s-status').textContent = e.status === 404 ? 'Disabled' : 'Restricted';
       banner.textContent = e.status === 404
@@ -290,13 +276,87 @@ async function refreshAll() {
   }
 }
 
-async function releaseLot(lotId) {
+function renderLots() {
+  const query = document.getElementById('lot-search').value.trim().toLowerCase();
+  const status = document.getElementById('lot-status').value;
+  const lots = currentLots.filter(lot => (!status || (lot.status || 'active') === status) &&
+    (lot.lot_id || '').toLowerCase().includes(query));
+  const lotsBox = document.getElementById('lots-box');
+  lotsBox.innerHTML = '';
+  if (!lots.length) {
+    lotsBox.textContent = currentLots.length ? 'No lots match these filters.' : 'No lots tracked yet.';
+    return;
+  }
+  const tbl = document.createElement('table');
+  tbl.innerHTML = '<thead><tr><th>Lot</th><th>Status</th><th>Reason / Severity</th><th>Actor</th><th>Action</th></tr></thead>';
+  const tbody = document.createElement('tbody');
+  for (const lot of lots) {
+    const tr = document.createElement('tr');
+    const tdId = document.createElement('td');
+    tdId.textContent = lot.lot_id || '';
+    const tdSt = document.createElement('td');
+    const stBadge = document.createElement('span');
+    const isQ = lot.status === 'quarantined';
+    stBadge.className = 'badge ' + (isQ ? 'bad' : 'ok');
+    stBadge.textContent = isQ ? 'On hold' : 'Active';
+    tdSt.appendChild(stBadge);
+    const tdReason = document.createElement('td');
+    tdReason.textContent = (lot.reason || '-') + (lot.severity ? ` (${lot.severity})` : '');
+    const tdActor = document.createElement('td');
+    const ts = lot.updated_at ? new Date(lot.updated_at * 1000).toLocaleTimeString() : '';
+    tdActor.textContent = `${lot.actor || '-'} ${ts ? '· ' + ts : ''}`;
+    const tdAct = document.createElement('td');
+    if (isQ) {
+      const btn = document.createElement('button');
+      btn.className = 'go';
+      btn.textContent = 'Review hold';
+      btn.onclick = () => openRelease(lot.lot_id);
+      tdAct.appendChild(btn);
+    } else {
+      tdAct.textContent = '—';
+    }
+    tr.append(tdId, tdSt, tdReason, tdActor, tdAct);
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+  lotsBox.appendChild(tbl);
+}
+
+function openRelease(lotId) {
+  releaseId = lotId;
+  const form = document.getElementById('release-form');
+  form.reset();
+  document.getElementById('release-title').textContent = 'Review hold for ' + lotId;
+  form.hidden = false;
+  document.getElementById('release-note').focus();
+}
+
+function closeRelease() {
+  releaseId = null;
+  document.getElementById('release-form').hidden = true;
+}
+
+document.getElementById('lot-search').addEventListener('input', renderLots);
+document.getElementById('lot-status').addEventListener('change', renderLots);
+document.getElementById('cancel-release').onclick = closeRelease;
+document.getElementById('release-form').onsubmit = async event => {
+  event.preventDefault();
+  const note = document.getElementById('release-note').value.trim();
+  if (!releaseId || !note) return toast('Enter a reason for release.', true);
+  const submit = event.currentTarget.querySelector('button[type=submit]');
+  submit.disabled = true;
+  try { await releaseLot(releaseId, note); }
+  finally { submit.disabled = false; }
+};
+
+async function releaseLot(lotId, note) {
   try {
     await api(`/api/v1/packs/warehouse_qc/lots/${encodeURIComponent(lotId)}/release`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ note: 'Released from Warehouse QC Supervisor dashboard' }),
+      body: JSON.stringify({ note }),
     });
+    if (releaseId === lotId) closeRelease();
     toast(`Lot ${lotId} released to active`);
     refreshAll();
   } catch (e) {
@@ -350,11 +410,14 @@ async function resolveApproval(approvalId, action) {
 }
 
 document.getElementById('save-token').onclick = () => {
+  closeRelease();
+  currentLots = [];
+  renderLots();
   setToken(document.getElementById('token-input').value);
   document.getElementById('token-input').value = '';
   refreshAll();
 };
-document.getElementById('clear-token').onclick = () => { setToken(''); refreshAll(); };
+document.getElementById('clear-token').onclick = () => { closeRelease(); currentLots = []; renderLots(); setToken(''); refreshAll(); };
 document.getElementById('agent-sample').onclick = () => {
   document.getElementById('agent-input').value = 'Quarantine LOT-42 due to broken seal';
 };

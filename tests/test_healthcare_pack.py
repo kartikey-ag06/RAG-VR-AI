@@ -79,7 +79,11 @@ def test_healthcare_pack_end_to_end(protected, clean_topics, monkeypatch):
     # Pack scope healthcare_sop:signoff enforced
     assert client.post(f"{PACK}/signoff", json={"checklist_id": "1"}, headers=k).status_code == 403
     signer = key_for("default", ["healthcare_sop:signoff"])
-    assert client.post(f"{PACK}/signoff", json={"checklist_id": "1"}, headers=signer).json()["signed_off"] is True
+    payload = {"checklist_id": body["checklist_id"]}
+    signoff = client.post(f"{PACK}/signoff", json=payload, headers=signer).json()
+    assert signoff["signed_off"] is True and signoff["at"]
+    assert client.post(f"{PACK}/signoff", json=payload, headers=signer).json() == signoff
+    assert client.post(f"{PACK}/signoff", json={"checklist_id": "missing"}, headers=signer).status_code == 404
 
     # Report kind registered
     kinds = [x["kind"] for x in client.get("/api/sessions/kinds", headers=ADMIN).json()["kinds"]]

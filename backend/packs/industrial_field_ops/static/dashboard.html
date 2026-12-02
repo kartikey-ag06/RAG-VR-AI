@@ -239,13 +239,15 @@ function renderDetail() {
 async function makeDraft() {
   const b = $('btn-draft'); b.disabled = true; b.textContent = 'AI is reading the page and the questions...';
   drafting = true;
+  const target = sel;
   try {
     const r = await vfetch(API + '/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sel) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    if (sel !== target) return;
     draft = j; showDraft();
   } catch (e) { toast(e.message, true); }
-  drafting = false; b.disabled = false; b.textContent = '✎ Draft fix with AI';
+  finally { drafting = false; b.disabled = false; b.textContent = '✎ Draft fix with AI'; }
 }
 
 function showDraft() {
@@ -257,8 +259,8 @@ function showDraft() {
     <div class="checks">${x.checks.map((c) => `<span class="${c.pass ? 'pass' : 'fail'}">${c.pass ? '✔' : '✖'} ${esc(c.check)}${c.note ? ` <span class="muted">- ${esc(c.note)}</span>` : ''}</span>`).join('')}
       <span class="muted small">AI checks are a first pass. The approver is responsible for the final text.</span></div>
     <div class="diff"><div><label>Current page</label><pre>${esc(x.original_text)}</pre></div>
-      <div><label>Proposed page (editable)</label><textarea id="newtext">${esc(x.revised_text)}</textarea></div></div>
-    <div class="approve"><input type="text" id="approver" placeholder="Approver name" value="${esc(localStorage.getItem('procops-approver') || '')}">
+      <div><label>Proposed page (editable)</label><textarea id="newtext" aria-label="Proposed SOP page">${esc(x.revised_text)}</textarea></div></div>
+    <div class="approve"><input type="text" id="approver" aria-label="Approver name" placeholder="Approver name" value="${esc(localStorage.getItem('procops-approver') || '')}">
       <button class="go" id="btn-approve">✔ Approve & publish v${esc(x.next_version)}</button><button id="btn-discard">Discard</button></div>`;
   $('btn-discard').onclick = () => { draft = null; renderDetail(); };
   $('btn-approve').onclick = approve;

@@ -4,6 +4,8 @@ Imports ONLY core.sdk and reaches the Core exclusively through ctx.
 """
 from collections import Counter
 from pathlib import Path
+from datetime import datetime, timezone
+from uuid import uuid4
 
 from fastapi import Body, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -57,9 +59,11 @@ def register(ctx):
             max_tokens=500,
         )
         citations = [{"doc_uid": h.doc_uid, "title": h.title, "page": h.page} for h in hits]
-        ctx.kv.put(request, "checklist", str(len(ctx.kv.list(request, "checklist")) + 1),
-                   {"topic": topic, "checklist": checklist, "citations": citations})
-        return {"topic": topic, "max_steps": max_steps, "checklist": checklist, "citations": citations}
+        cid = uuid4().hex
+        record = {"checklist_id": cid, "topic": topic, "max_steps": max_steps,
+                  "checklist": checklist, "citations": citations}
+        ctx.kv.put(request, "checklist", cid, record)
+        return record
 
     @ctx.router.get("/dashboard")
     def dashboard():
@@ -77,7 +81,21 @@ def register(ctx):
         cid = str(body.get("checklist_id") or "").strip()
         if not cid:
             raise PolicyDenied("checklist_id is required", 400)
-        return {"signed_off": True, "checklist_id": cid, "by": p.name or p.id or "admin"}
+        record = ctx.kv.get(request, "checklist", cid)
+        if record is None:
+            raise PolicyDenied("Checklist not found", 404)
+        if not record.get("citations"):
+            raise PolicyDenied("A source citation is required for sign-off", 422)
+        if record.get("signoff"):
+            return record["signoff"]
+        signoff = {"signed_off": True, "checklist_id": cid, "by": p.name or p.id or "admin",
+                   "at": datetime.now(timezone.utc).isoformat()}
+        if ctx.kv.compare_put(request, "checklist", cid, record, {**record, "signoff": signoff}):
+            return signoff
+        latest = ctx.kv.get(request, "checklist", cid)
+        if latest and latest.get("signoff"):
+            return latest["signoff"]
+        raise PolicyDenied("Checklist changed. Try again.", 409)
 
     @ctx.mcp_tool("healthcare_sop_topics")
     def mcp_topics(request, arguments):

@@ -411,6 +411,8 @@ async function openTrainee() {
   if (!assignments.length) { section.append(empty("Nothing assigned yet", "Your trainer has not given you a room yet. Check again later.")); return; }
   const sorted = [...assignments].sort((a, b) => Number(!!a.completed_at) - Number(!!b.completed_at)
     || (b.assigned_at || "").localeCompare(a.assigned_at || ""));
+  const remaining = sorted.filter(a => !a.completed_at && !a.cancelled_at).length;
+  section.append(node("p", remaining + " open · " + sorted.filter(a => a.completed_at).length + " completed", "muted"));
   section.append(h("div", "tags", sorted.map((a) => {
     const [text, cls] = status(a);
     return h("article", "tag " + cls, node("span", text, "state"), node("h3", a.room_title),

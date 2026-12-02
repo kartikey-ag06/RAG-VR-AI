@@ -263,6 +263,36 @@ document.getElementById('gen-checklist').onclick = async () => {
     });
     out.className = 'answer';
     out.textContent = res.checklist || '(empty checklist)';
+    if (!res.citations?.length) {
+      out.append(document.createElement('br'), 'No source pages found. Sign-off is unavailable.');
+      return;
+    }
+    const sources = document.createElement('div');
+    sources.className = 'cites';
+    for (const citation of res.citations) {
+      const link = document.createElement('button');
+      link.textContent = citation.title + ' · page ' + citation.page;
+      link.onclick = () => previewCitation(citation);
+      sources.append(link);
+    }
+    const confirm = document.createElement('button');
+    confirm.textContent = 'Sign off reviewed checklist';
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    confirm.onclick = async () => {
+      confirm.disabled = true;
+      try {
+        const result = await api('/api/v1/packs/healthcare_sop/signoff', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ checklist_id: res.checklist_id }),
+        });
+        status.textContent = 'Signed off by ' + result.by;
+      } catch (error) {
+        status.textContent = error.message;
+        confirm.disabled = false;
+      }
+    };
+    out.append(sources, confirm, status);
   } catch (e) {
     out.className = 'empty';
     out.textContent = 'Checklist error: ' + e.message;
