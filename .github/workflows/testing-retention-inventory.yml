@@ -1,0 +1,36 @@
+name: Testing retention inventory
+on:
+  push:
+    branches: [codex/testing-retention-inventory]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    environment: testing
+    steps:
+      - uses: appleboy/ssh-action@v1
+        env:
+          APP_DIR: ${{ vars.APP_DIR || '/home/azureuser/app' }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: APP_DIR
+          script: |
+            set -eu
+            cd "$APP_DIR"
+            cid=$(docker compose ps -q app)
+            docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}} {{.Name}} {{.Destination}}{{end}}{{end}}' "$cid"
+            docker compose exec -T app python - <<'PY'
+            import os
+            from pathlib import Path
+            print('photo_backend:', os.getenv('VR_RAG_BLOB_BACKEND','local').strip().lower())
+            data=Path(os.getenv('VR_RAG_DATA_DIR','/data'))
+            print('data_root:',data)
+            if os.getenv('VR_RAG_BLOB_BACKEND','local').strip().lower()=='local':
+                root=data/'blobs'/'evidence'
+                print('cold_chain_jpeg_count:',sum(1 for p in root.glob('*/cold_chain/*.jpg') if p.is_file()))
+            print('neon_management_credential_present:',bool(os.getenv('NEON_API_KEY')))
+            PY
