@@ -62,6 +62,11 @@ class LocalKV:
             r = self._load(kind).get(str(id_))
             return r["data"] if r else None
 
+    def kv_get_many(self, kind, ids):
+        with self.lock:
+            rows = self._load(kind)
+            return {key: rows[key]["data"] for key in ids if key in rows}
+
     def kv_list(self, kind):
         with self.lock:
             return [r["data"] for r in sorted(self._load(kind).values(), key=lambda r: -r["updated"])]

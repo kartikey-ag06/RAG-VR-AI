@@ -184,7 +184,7 @@ from core.knowledge import LOW_CONFIDENCE, SearchEngine, norm_code  # noqa: F401
 from core.knowledge.search import RRF_K, W_KEYWORD, W_SEMANTIC  # noqa: F401  (old names, still importable)
 
 SEARCH = SearchEngine(STORE, tokenize=tokenize, can_see=AUTH.can_see_doc, embed_model=EMBED_MODEL, db=DBX,
-                      config_get=CONFIG.get)
+                      config_get=CONFIG.get, visible_docs=AUTH.visible_doc_positions)
 EMB = SEARCH.emb                       # same dict: status pages read EMB["state"]
 load_embeddings = SEARCH.load_embeddings
 

@@ -76,7 +76,9 @@ def _hit(snap, i, score, kwv, semv):
 class SearchEngine:
     def __init__(self, store, tokenize: Callable, can_see: Callable, embed_model: str, db=None,
                  rrf_k: int = RRF_K, w_semantic: float = W_SEMANTIC, w_keyword: float = W_KEYWORD,
-                 low_confidence: float = LOW_CONFIDENCE, config_get: Optional[Callable] = None):
+                 low_confidence: float = LOW_CONFIDENCE, config_get: Optional[Callable] = None,
+                 visible_docs: Optional[Callable] = None):
+        self.visible_docs = visible_docs
         self.store, self.tokenize, self.can_see, self.embed_model, self.db = store, tokenize, can_see, embed_model, db
         self.rrf_k, self.w_semantic, self.w_keyword, self.low_confidence = rrf_k, w_semantic, w_keyword, low_confidence
         self.config_get = config_get          # key -> value (core.config, per tenant); None = constructor values
@@ -103,6 +105,8 @@ class SearchEngine:
 
     # ------------------------------------------------------------ search
     def visible_positions(self, snap, user) -> list:
+        if self.visible_docs is not None:
+            return self.visible_docs(snap["index"]["docs"], user)
         return [d["id"] for d in snap["index"]["docs"] if self.can_see(d, user)]
 
     def search(self, query: str, k: int = 8, tag: str = "", user=None) -> dict:

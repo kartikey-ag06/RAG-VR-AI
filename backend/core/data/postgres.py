@@ -304,6 +304,14 @@ class DB:
                    (tenant_for_kind(kind), kind, str(id_)))
         return r[0][0] if r else None
 
+    def kv_get_many(self, kind, ids):
+        if not ids:
+            return {}
+        tenant = tenant_for_kind(kind)
+        return dict(self._scoped(tenant,
+            "SELECT id, data FROM app_data WHERE tenant_id = %s AND kind = %s AND id = ANY(%s)",
+            (tenant, kind, list(ids))))
+
     def kv_list(self, kind):
         return [r[0] for r in self._scoped(tenant_for_kind(kind), "SELECT data FROM app_data WHERE tenant_id = %s AND kind = %s ORDER BY updated DESC",
                                      (tenant_for_kind(kind), kind))]

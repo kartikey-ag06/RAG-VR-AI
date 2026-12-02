@@ -67,6 +67,17 @@ class Auth:
             return False
         uid = entry.get("uid")
         grant = self.kv.kv_get("document_access", uid) if uid else None
+        return self._allows_document(entry, user, grant)
+
+    def visible_doc_positions(self, entries, user):
+        tenant = current_tenant()
+        candidates = [entry for entry in entries if entry and doc_tenant(entry) == tenant]
+        ids = [entry["uid"] for entry in candidates if entry.get("uid")]
+        grants = self.kv.kv_get_many("document_access", ids) if ids else {}
+        return [entry["id"] for entry in candidates
+                if self._allows_document(entry, user, grants.get(entry.get("uid")))]
+
+    def _allows_document(self, entry, user, grant):
         if not grant and (service_products.get() or (user is not None and "products" in user)):
             return False
         if grant:

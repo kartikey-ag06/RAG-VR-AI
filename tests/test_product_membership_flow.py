@@ -5,6 +5,36 @@ import app as backend
 from fastapi.testclient import TestClient
 
 
+def test_search_batches_grants_and_observes_sharing_changes(tmp_path, monkeypatch):
+    from auth import Auth
+    from core.data.local_kv import LocalKV
+    from core.data.tenancy import active_module, use_tenant
+
+    kv = LocalKV(tmp_path)
+    auth = Auth(kv)
+    docs = [{"id": i, "uid": str(i), "tenant_id": "pilot"} for i in range(12)]
+    docs.append({"id": 12, "uid": "foreign", "tenant_id": "other"})
+    user = {"tenant_id": "pilot", "products": {"cold_chain": []}}
+    calls = []
+    read = kv.kv_get_many
+
+    def counted(kind, ids):
+        calls.append(list(ids))
+        return read(kind, ids)
+
+    monkeypatch.setattr(kv, "kv_get_many", counted)
+    with use_tenant("pilot"):
+        token = active_module.set("cold_chain")
+        try:
+            kv.kv_put("document_access", "5", {"owner": "qsr_opening", "shared": ["cold_chain"]})
+            assert auth.visible_doc_positions(docs, user) == [5]
+            kv.kv_put("document_access", "5", {"owner": "qsr_opening", "shared": []})
+            assert auth.visible_doc_positions(docs, user) == []
+        finally:
+            active_module.reset(token)
+    assert calls == [[str(i) for i in range(12)]] * 2
+
+
 def test_delegated_membership_reading_and_document_sharing(monkeypatch):
     client = TestClient(backend.app)
     monkeypatch.setenv("ADMIN_TOKEN", "platform-test")
