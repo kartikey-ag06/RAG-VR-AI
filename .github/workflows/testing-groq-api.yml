@@ -54,7 +54,14 @@ jobs:
                 ids={m['id'] for m in r.json()['data']}
                 print('models_available',len(ids))
                 for p in pinned: print('pinned_model_listed',p,p in ids)
-                for model in dict.fromkeys([*pinned,'llama-3.1-8b-instant','llama-3.3-70b-versatile']):
+                for model in dict.fromkeys([*pinned,'openai/gpt-oss-120b','openai/gpt-oss-20b','qwen/qwen3.8-27b']):
                     response=client.post('/chat/completions',json={'model':model,'messages':[{'role':'user','content':'Reply with OK.'}],'max_completion_tokens':8})
                     print('chat',safe_id(model),*summary(response))
+            try:
+                import time, uuid
+                start=time.monotonic()
+                r=httpx.post('http://127.0.0.1:8765/api/grok',headers={'X-VR-Token':os.environ['ADMIN_TOKEN']},json={'messages':[{'role':'user','content':'Reply only OK. Health sample '+uuid.uuid4().hex[:8]}]},timeout=45)
+                print('loopback_chat',r.status_code,'answer_received',bool(r.json().get('choices')),'seconds',round(time.monotonic()-start,1))
+            except Exception as e:
+                print('loopback_chat',type(e).__name__)
             PY
