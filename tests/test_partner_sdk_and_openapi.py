@@ -1,5 +1,6 @@
 """Phase 13A Gate: Partner OpenAPI 3.1.0 coverage & Python SDK contract tests."""
 import base64
+import csv
 import io
 import json
 import sys
@@ -74,18 +75,37 @@ def test_openapi_spec_covers_all_v1_and_hud_routes():
     paths = spec["paths"]
     assert "/api/v1/documents/{uid}/pages/{page}.jpg" in paths
 
-    app_v1_routes = []
-    for route in backend.app.routes:
-        path = getattr(route, "path", "")
-        methods = {m.lower() for m in (getattr(route, "methods", None) or set())} - {"head", "options"}
-        if (path.startswith("/api/v1") or path == "/hud") and methods:
-            app_v1_routes.append((path, methods))
+    app_v1_operations = {
+        (route.path, method.lower())
+        for route in backend.app.routes
+        if getattr(route, "path", "").startswith("/api/v1/") or getattr(route, "path", "") == "/hud"
+        for method in (getattr(route, "methods", None) or ())
+        if method not in {"HEAD", "OPTIONS"}
+    }
+    # The page route dispatches .jpg suffixes to the image handler. The SDK
+    # fetch_page_image test below checks the alias over HTTP.
+    if ("/api/v1/documents/{uid}/pages/{page}", "get") in app_v1_operations:
+        app_v1_operations.add(("/api/v1/documents/{uid}/pages/{page}.jpg", "get"))
+    http_methods = {"get", "post", "put", "patch", "delete", "trace"}
+    published = {(path, method) for path, item in paths.items() for method in item if method in http_methods}
+    assert not (missing := app_v1_operations - published), f"Undocumented operations: {sorted(missing)}"
+    assert not (retired := published - app_v1_operations), f"Published operations absent from backend: {sorted(retired)}"
 
-    assert len(app_v1_routes) >= 11
-    for path, methods in app_v1_routes:
-        assert path in paths, f"Missing OpenAPI path: {path}"
-        for method in methods:
-            assert method in paths[path], f"Missing HTTP method {method.upper()} on {path}"
+
+def test_legacy_http_catalog_matches_registered_routes():
+    with (ROOT / "docs" / "api" / "legacy-http.csv").open(encoding="utf-8", newline="") as source:
+        rows = [(row["method"], row["path"]) for row in csv.DictReader(source)]
+    registered = {
+        (method, route.path)
+        for route in backend.app.routes
+        if getattr(route, "path", "").startswith("/api/")
+        and not route.path.startswith(("/api/v1/", "/api/core/"))
+        for method in (getattr(route, "methods", None) or ())
+        if method not in {"HEAD", "OPTIONS"}
+    }
+    assert len(rows) == len(set(rows)), "Duplicate legacy operations"
+    assert not (missing := registered - set(rows)), f"Uncataloged legacy operations: {sorted(missing)}"
+    assert not (retired := set(rows) - registered), f"Removed legacy operations: {sorted(retired)}"
 
 
 # ---------------------------------------------------------------- 2. Auth header routing

@@ -58,6 +58,7 @@ export default function App() {
   const [status, setStatus] = useState(Platform.OS === 'web' ? 'PC preview only. Glasses and backend are simulated.' : 'Set your RAG-VR-AI backend URL to get started.');
   const [answer, setAnswer] = useState('Your answer and document sources will appear here.');
   const [citations, setCitations] = useState<string[]>([]);
+  const asking = useRef(false);
   const [handsFree, setHandsFree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -134,7 +135,8 @@ export default function App() {
     }
     const url = normalizedUrl();
     if (!url.startsWith('https://')) { setStatus('Set and save your public HTTPS backend URL first.'); return; }
-    if (busy || receivingMode) return;
+    if (asking.current || busy || receivingMode) return;
+    asking.current = true;
     setBusy(true); setStatus('Capturing one photo from the glasses…'); setCitations([]);
     try {
       const image = await Wearables.capturePhoto();
@@ -152,7 +154,7 @@ export default function App() {
       setAnswer(reply); setCitations([...new Set(sources)]); setStatus('Answer received.');
       Speech.speak(reply.slice(0, 3500), { rate: 0.96 });
     } catch (error) { setStatus(`Request failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
-    finally { setBusy(false); }
+    finally { asking.current = false; setBusy(false); }
   }
   const [orderId, setOrderId] = useState('');
   const [zone, setZone] = useState<Zone>(warehouseZones[0]);
@@ -286,10 +288,11 @@ export default function App() {
   }
 
   async function beginReceiving() {
-    if (busy || !canCapture || !normalizedUrl().startsWith('https://') || !token.trim() || !orderId.trim()) {
-      setStatus('Connect for receiving and enter the HTTPS server, receiving credential and order ID.');
-      return;
-    }
+    if (busy) return;
+    if (!canCapture) { setStatus('Tap Connect for receiving before starting an order.'); return; }
+    if (!normalizedUrl().startsWith('https://')) { setStatus('Enter your HTTPS backend URL.'); return; }
+    if (!token.trim()) { setStatus('Enter the pilot Receiver key in the X-VR-Token field above.'); return; }
+    if (!orderId.trim()) { setStatus('Enter the order ID for this receipt.'); return; }
     setBusy(true); clearCapture();
     try {
       let order = await receivingRequest<ReceivingOrder>('');

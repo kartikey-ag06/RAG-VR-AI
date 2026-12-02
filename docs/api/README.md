@@ -3,6 +3,8 @@
 The `/api/v1` surface is the stable contract shared across WebXR headsets, the Meta Ray-Ban Display `/hud`, mobile companion apps, and policy-gated AI agents.
 
 - **OpenAPI 3.1 spec:** [`openapi-v1.yaml`](./openapi-v1.yaml)
+- **MCP Core v1 schemas:** [`mcp-core-v1.json`](./mcp-core-v1.json)
+- **Legacy HTTP compatibility:** [`legacy-http.csv`](./legacy-http.csv)
 - **TypeScript SDK:** [`../../sdk/ts/`](../../sdk/ts/README.md)
 - **Python SDK:** [`../../sdk/python/`](../../sdk/python/README.md)
 
@@ -49,3 +51,11 @@ For continuous camera scanning from mobile or smart glasses:
 4. Inspect the pending request with `GET /api/v1/agent/approvals/{approval_id}`.
 5. Confirm with `POST /api/v1/agent/approvals/{approval_id}/approve` or cancel with `POST /api/v1/agent/approvals/{approval_id}/reject`.
 6. Approvals are tenant-isolated and single-use; replaying an already-resolved approval returns HTTP `409`.
+
+## Compatibility and CI
+
+Use the versioned Partner API for new integrations. The legacy catalog lists registered unversioned HTTP operations under `/api/`, excluding the separate `/api/core/` admin API. Web pages and prefix aliases are listed in the [endpoint inventory](../../architecture/endpoint-inventory.csv). Keep the catalog with any change to an existing legacy operation and review the affected clients before removing it.
+
+The normal test suite checks the published OpenAPI operations in both directions against the backend, the legacy inventory against registered routes, and the MCP schemas against the tool registry. The Python SDK contract tests exercise the API with fake external services.
+
+The Partner SDK contract workflow compiles the TypeScript client and checks request paths, credential headers, approval ID encoding, and rate-limit handling. Run the same checks locally with `npm exec --yes --package=typescript@6.0.3 -- tsc -p sdk/ts/tsconfig.json` followed by `node --test sdk/ts/test/client.test.mjs`.

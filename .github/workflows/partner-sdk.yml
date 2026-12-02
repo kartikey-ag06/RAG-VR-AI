@@ -1,0 +1,33 @@
+name: Partner SDK contract
+on:
+  pull_request:
+    paths:
+      - 'sdk/ts/**'
+      - 'docs/api/**'
+      - 'backend/**'
+      - '.github/workflows/partner-sdk.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'sdk/ts/**'
+      - 'docs/api/**'
+      - 'backend/**'
+      - '.github/workflows/partner-sdk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile the TypeScript SDK
+        run: npm exec --yes --package=typescript@6.0.3 -- tsc -p sdk/ts/tsconfig.json
+      - name: Check the TypeScript client contract
+        run: node --test sdk/ts/test/client.test.mjs
+

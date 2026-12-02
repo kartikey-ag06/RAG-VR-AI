@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
@@ -59,6 +60,7 @@ class RagVrWearablesModule : Module() {
   private var bleLoggerClient: BleLoggerClient? = null
   private var bluetoothLauncher: ActivityResultLauncher<String>? = null
   private var pendingConnect: Promise? = null
+  private var connectTimeout: Job? = null
   private val launcherId = AtomicInteger()
 
   override fun definition() = ModuleDefinition {
@@ -100,6 +102,11 @@ class RagVrWearablesModule : Module() {
       if (activity == null) { promise.reject("RAGVR_NO_ACTIVITY", "The Android activity is unavailable.", null); return@AsyncFunction }
       pendingConnect?.reject("RAGVR_REPLACED", "A newer connection request replaced this one.", null)
       pendingConnect = promise
+      connectTimeout?.cancel()
+      connectTimeout = scope.launch {
+        delay(25_000)
+        if (pendingConnect === promise) abortConnect("The glasses did not connect. Check Meta AI and try again.")
+      }
       receivingOnly = forReceiving
       requestBluetooth(activity)
     }
@@ -199,26 +206,35 @@ class RagVrWearablesModule : Module() {
   }
 
   private fun openSession() {
+    if (pendingConnect == null) return
     emitStatus("Connecting to Ray-Ban Meta glasses…")
     Wearables.createSession(AutoDeviceSelector()).onSuccess { newSession ->
       session = newSession
       scope.launch {
         newSession.state.collect { state ->
+          if (session !== newSession) return@collect
           emitStatus("Glasses session: $state")
           when (state) {
             DeviceSessionState.STARTED -> {
+              connectTimeout?.cancel(); connectTimeout = null
               pendingConnect?.resolve(true); pendingConnect = null
-              if (!receivingOnly) startSpeech(newSession)
               checkCameraPermission(newSession)
             }
             DeviceSessionState.STOPPED -> {
+              if (pendingConnect != null) failConnect("The glasses session stopped while connecting. Try again.")
               cameraReady = false; camera = null; speechJob?.cancel(); session = null
             }
             else -> Unit
           }
         }
       }
-      scope.launch { newSession.errors.collect { error -> emitStatus("Glasses session error: ${error.description}") } }
+      scope.launch {
+        newSession.errors.collect { error ->
+          if (session !== newSession) return@collect
+          val message = "Glasses session error: ${error.description}"
+          if (pendingConnect != null) abortConnect(message) else emitStatus(message)
+        }
+      }
       newSession.start()
     }.onFailure { error, _ -> failConnect("Could not open glasses session: ${error.description}") }
   }
@@ -249,11 +265,16 @@ class RagVrWearablesModule : Module() {
     activeSession.addCamera(StreamConfiguration(videoQuality = VideoQuality.LOW, frameRate = 7, compressVideo = true))
       .onSuccess { newCamera ->
         camera = newCamera
+        var microphoneChecked = false
         scope.launch {
           newCamera.stream.state.collect { state ->
             cameraReady = state == StreamState.STREAMING
             if (cameraReady) emitStatus(if (receivingOnly) "Glasses connected. Receiving camera is ready."
-              else "Glasses connected. Camera and speech are ready.")
+              else "Glasses connected. Camera is ready.")
+            if (cameraReady && !receivingOnly && !microphoneChecked) {
+              microphoneChecked = true
+              checkQuestionMicrophone(activeSession)
+            }
           }
         }
         newCamera.stream.start().onFailure { error, _ ->
@@ -261,6 +282,16 @@ class RagVrWearablesModule : Module() {
           emitStatus("Could not start glasses camera: ${error.description}")
         }
       }.onFailure { error, _ -> emitStatus("Could not attach glasses camera: ${error.description}") }
+  }
+
+  private fun checkQuestionMicrophone(activeSession: DeviceSession) {
+    scope.launch {
+      Wearables.checkPermissionStatus(Permission.MICROPHONE).onSuccess { permission ->
+        if (session !== activeSession) return@onSuccess
+        if (permission == PermissionStatus.Granted) startSpeech(activeSession)
+        else requestMicrophonePermission()
+      }.onFailure { error, _ -> emitStatus("Could not check glasses microphone access: ${error.description}") }
+    }
   }
 
   private fun startSpeech(activeSession: DeviceSession) {
@@ -295,12 +326,16 @@ class RagVrWearablesModule : Module() {
     ) { result ->
       result.onSuccess { permission ->
         val pending = pendingSpeechStart
-        if (permission == PermissionStatus.Granted && pending != null) session?.let(::attachReceivingSpeech)
-        else {
+        if (permission == PermissionStatus.Granted) {
+          if (pending != null) session?.let(::attachReceivingSpeech)
+          else if (!receivingOnly) session?.let(::startSpeech)
+        } else {
+          emitStatus("Glasses microphone permission was not granted.")
           pending?.reject("RAGVR_MIC_PERMISSION", "Glasses microphone permission was not granted.", null)
           pendingSpeechStart = null
         }
       }.onFailure { error, _ ->
+        emitStatus("Glasses microphone permission failed: ${error.description}")
         pendingSpeechStart?.reject("RAGVR_MIC_PERMISSION", error.description, null)
         pendingSpeechStart = null
       }
@@ -351,13 +386,21 @@ class RagVrWearablesModule : Module() {
     receivingSpeechJob = null
   }
 
+  private fun abortConnect(message: String) {
+    val failedSession = session
+    failConnect(message)
+    failedSession?.stop()
+  }
+
   private fun failConnect(message: String) {
+    connectTimeout?.cancel(); connectTimeout = null
     pendingConnect?.reject("RAGVR_CONNECT_FAILED", message, null)
     pendingConnect = null; session = null; emitStatus(message)
   }
 
   private fun stopSession() {
     stopReceivingSpeech()
+    connectTimeout?.cancel(); connectTimeout = null
     pendingConnect?.reject("RAGVR_DISCONNECTED", "Glasses connection was cancelled.", null)
     pendingConnect = null; speechJob?.cancel(); speechJob = null
     cameraReady = false; camera?.stop(); camera = null

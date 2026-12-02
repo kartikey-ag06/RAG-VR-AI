@@ -73,3 +73,41 @@ Keep Core as a modular monolith with clearly versioned product contracts. Give e
 ## Review boundaries
 
 This was a source and configuration review. It did not validate a live deployment, account provisioning, physical devices, data recovery or regulatory compliance. Establish those as separate acceptance gates. No infrastructure settings or customer data were changed.
+
+## Access and release controls
+
+| Identity | Tenant boundary | Intended authority |
+| --- | --- | --- |
+| Platform administrator | Explicitly selected organisation | Provision organisations, enable products, configure routing and evidence policies, appoint organisation administrators |
+| Organisation administrator | Own organisation | Manage members, enabled product assignments and document shares. Appointing administrators requires platform authority |
+| Product member | Membership in enabled product | Use assigned roles. Read owner or explicitly shared documents subject to document groups |
+| Product service or device key | Issuing organisation and named product scopes | Perform scoped operations until revocation or expiry. Acquisition of a key alone grants no user group membership |
+| External MCP caller | Resolved caller and enabled tools | Use the listed tools subject to their own document and AI permissions. MCP needs its own isolation acceptance coverage |
+
+New product keys issued through Admin default to 24 hours. The key form accepts 1 to 2160 hours. The API accepts optional integer `ttl_seconds` from 1 to 7776000. Existing keys retain their recorded expiry or their previous non-expiring behaviour. Provision a replacement, update the device, and revoke the old key to rotate it.
+
+Set `ai.allowed_destinations` to a JSON array of exact gateway base URLs, without trailing slashes. The gateway checks the resolved destination for primary and fallback providers. A product can further restrict its organisation's list. An endpoint allowlist controls routing; procurement must separately verify the provider's residency and retention commitments.
+
+The partner HTTP contract is in `docs/api/openapi-v1.yaml`. The core MCP input contract is in `docs/api/mcp-core-v1.json` and pytest detects changes to its tool names and input schemas. Pack tools remain conditional on the manifest and organisation entitlements. The dependency-audit workflow reports Python runtime vulnerabilities and high-severity production npm findings.
+
+The Android build targets API 31 or newer and pins the DAK camera, core and speech dependencies to 1.1.0. The field acceptance record is in `companion/expo/FIELD-ACCEPTANCE.md`. These build settings do not establish device compatibility.
+
+Outstanding release evidence includes an actual identity provider and MFA lifecycle test, database row policies exercised under a restricted runtime role, retention and deletion across storage and backups, multi-worker indexing recovery, production restore and rollback measurements, and physical pilot results.
+
+### Implementation and verification status
+
+New uploads for named organisations store originals, rendered pages, figures and revision images under the tenant object prefix. Legacy manifests keep their existing locations. Application permission checks still govern downloads. Token authentication re-reads the matched user record so that another worker sees membership changes and deletions on its next request.
+
+The staged PostgreSQL policies cover the event journal and key-value records. A disposable PostgreSQL 13 drill with those two tables verified restricted-role read and write isolation, transaction cleanup, and restoration of data and policy from a logical backup. The pgvector workflow separately exercises the full schema on PostgreSQL 16. Chunk replacement now locks the parent document and commits the new set atomically.
+
+Slow and failed request logs use the matched route template, request ID and resolved tenant when available. Request handlers can read the correlation ID from request state. The two exact-score search checks run against a fresh seed corpus in CI.
+
+Release work still open includes federation and MFA with an approved identity provider, full document database policies, per-product retention and backup deletion, durable indexing across hosts, distributed monitoring and load evidence, production promotion and rollback, and the physical cold-chain pilot. The disposable SQL restore does not measure production recovery objectives.
+
+### Enterprise sign-in decision
+
+Use Microsoft Entra External ID as the first managed provider for customer sign-in. Use a company-owned staging tenant and separate registrations for the Android companion, web client and RAG API. The web and Android clients use authorization code with PKCE. Require MFA for privileged users and exercise it during the staging pilot.
+
+Configure the API with the staging issuer and API audience from the actual registrations. Verify the access token locally against the issuer's published signing keys, including its signature, issuer, audience and validity period. Bind the verified issuer and stable subject to an explicitly provisioned application member. Resolve organisation, product roles and document sharing in the existing Core on each request. A fresh sign-in with no membership grants no customer data access.
+
+The release gate is a two-organisation sign-in exercise covering admin MFA, unassigned users, wrong-audience tokens, member removal and explicitly shared documents. Production enablement requires a company-owned tenant and successful staging results.

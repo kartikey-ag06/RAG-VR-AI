@@ -105,6 +105,7 @@ def test_receiving_and_qa_workflow(monkeypatch):
     call("GET", photo_path, other_qa, expected=404)
     assert call("GET", photo_path, qa).headers["content-type"] == "image/jpeg"
     call("GET", path + "/export", receiver, expected=403)
+    call("GET", path + "/export", other_qa, expected=404)
     archived = call("GET", path + "/export", qa)
     with ZipFile(BytesIO(archived.content)) as bundle:
         assert json.loads(bundle.read("receiving.json")) == released

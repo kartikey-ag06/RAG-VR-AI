@@ -31,10 +31,13 @@ def test_headset_only_session_and_web_regression(monkeypatch):
     call("POST", "/api/core/tenants", json={"id": tenant, "name": "Headset test"})
     call("PUT", f"/api/core/tenants/{tenant}/packs/cold_chain", json={"enabled": True})
 
+    keys = {}
+
     def key(role, *scopes):
         result = call("POST", "/api/core/keys", json={
             "name": role, "tenant_id": tenant, "scopes": [f"cold_chain:{role}", *scopes],
         })
+        keys[role] = result["key"]["id"]
         return {"Authorization": "Bearer " + result["secret"]}
 
     receive = key("receive", "ai:speech")
@@ -182,3 +185,8 @@ def test_headset_only_session_and_web_regression(monkeypatch):
         },
     })
     assert result["pallets"]["P1"]["status"] == "accepted"
+
+    assert call("DELETE", "/api/core/keys/" + keys["receive"]) == {"revoked": True}
+    call("GET", path, receive, status=401)
+    call("POST", second + "/extract", receive, status=401, json=queued_frame)
+    call("PUT", pallet_two + "/headset/sync", receive, status=401, json=queued)
