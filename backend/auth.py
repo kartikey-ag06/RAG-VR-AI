@@ -47,7 +47,12 @@ class Auth:
         if not tok:
             return None
         h = _h(tok)
-        return next((u for u in self.users() if u.get("token_sha") == h), None)
+        candidate = next((u for u in self.users() if u.get("token_sha") == h), None)
+        if candidate is None:
+            return None
+        # A different worker may have removed this identity or changed its memberships.
+        current = self.kv.kv_get("user", candidate["id"])
+        return current if current and current.get("token_sha") == h else None
 
     def can_see(self, doc_groups, user):
         if not self.enabled or not doc_groups:

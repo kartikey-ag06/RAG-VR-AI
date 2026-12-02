@@ -107,6 +107,7 @@
     <form id="qsr-key-form" class="row" style="margin-top:8px">
       <label>Key name <input id="qsr-key-name" required maxlength="100"></label>
       <label>QSR role <select id="qsr-role"><option value="operate">Store manager</option><option value="review">HQ operations (board and reviews)</option><option value="publish">HQ standards (stations, stores, campaign)</option></select></label>
+      <label>Key lifetime (hours)<input id="qsr-key-hours" type="number" min="1" max="2160" step="1" value="24" required></label>
       <button>Create access key</button>
       <a href="/qsr-opening" style="color:var(--accent)">Open QSR workspace</a>
     </form>
@@ -119,6 +120,7 @@
     <form id="cold-chain-key-form" class="row" style="margin-top:8px">
       <label>Key name <input id="cold-chain-key-name" required maxlength="100"></label>
       <label>Cold-Chain role <select id="cold-chain-role"><option value="receive">Receiver</option><option value="review">QA reviewer</option><option value="publish">SKU rule publisher</option></select></label>
+      <label>Key lifetime (hours)<input id="cold-chain-key-hours" type="number" min="1" max="2160" step="1" value="24" required></label>
       <button>Create access key</button>
       <a href="/cold-chain" style="color:var(--accent)">Open Cold-Chain workspace</a>
       <a href="/cold-chain/capture" style="color:var(--accent)">Phone capture</a>
@@ -133,6 +135,7 @@
     <form id="safety-simulator-key-form" class="row" style="margin-top:8px">
       <label>Key name <input id="safety-simulator-key-name" required maxlength="100"></label>
       <label>Simulator role <select id="safety-simulator-role"><option value="train">Trainer</option><option value="practice">Trainee</option></select></label>
+      <label>Key lifetime (hours)<input id="safety-simulator-key-hours" type="number" min="1" max="2160" step="1" value="24" required></label>
       <button>Create access key</button>
       <a href="/safety-simulator" style="color:var(--accent)">Open simulator workspace</a>
     </form>
@@ -318,7 +321,7 @@ const roleOf = (panel, pack, key) => {
   const option = [...$(panel + '-role').options].find((o) => pack + ':' + o.value === scope);
   return option ? option.textContent : scope;
 };
-const packKeys = (pack) => orgKeys.filter((key) => !key.revoked && key.scopes.some((x) => x.startsWith(pack + ':')));
+const packKeys = (pack) => orgKeys.filter((key) => !key.revoked && !key.expired && key.scopes.some((x) => x.startsWith(pack + ':')));
 const day = (t) => t ? new Date(t * 1000).toLocaleDateString([], { dateStyle: 'medium' }) : 'never';
 function showPackKeys(panel, pack) {
   let box = $(panel + '-keys');
@@ -404,7 +407,7 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
     if (pack === 'qsr_opening') scopes.push(...{ operate: ['knowledge:read', 'ai:vision'], review: ['knowledge:read'],
       publish: ['knowledge:read', 'knowledge:write'] }[role]);
     const [ok, result] = await api('/api/core/keys', { method: 'POST', body: JSON.stringify({
-      tenant_id: organisation, name, scopes,
+      tenant_id: organisation, name, scopes, ttl_seconds: Number($(panel + "-key-hours").value) * 3600,
     }) });
     if (!ok) throw new Error(result.error || 'Could not create the key.');
     if (T() !== organisation) return;

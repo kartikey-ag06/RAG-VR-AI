@@ -155,6 +155,8 @@ def test_pg_chunks_and_semantic_search(pg):
         pg.put_doc({"uid": uid, "name": "v.txt", "uploaded": "2026-01-01"})
         pg.put_chunks(uid, "test-model", [(i + 1, f"chunk {i}") for i in range(5)], m)
         assert pg.chunk_count(uid, "test-model") == 5
+        with pytest.raises(pg.psycopg.DataError):
+            pg.put_chunks(uid, "test-model", [(1, "invalid dimension")], [m[0][:-1]])
         back = pg.get_matrix(uid, "test-model", 5)
         assert back.shape == (5, pg.dim) and np.allclose(back, m, atol=1e-5)
         assert pg.get_matrix(uid, "test-model", 6) is None                               # wrong count -> rebuild

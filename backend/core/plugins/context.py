@@ -393,7 +393,7 @@ class ModuleContext:
         # created: lets a pack tell apart two keys that were given the same name
         return [{"id": entry["id"], "name": entry["name"], "created": entry.get("created")}
                 for entry in self.kernel.keys.list(principal.tenant_id)
-                if not entry["revoked"] and member_scope in entry["scopes"]]
+                if not entry["revoked"] and not entry.get("expired") and member_scope in entry["scopes"]]
 
     def search(self, request, query: str, *, k: int = 6, filters: Optional[dict] = None) -> list:
         user = self._user(request, "knowledge:read")

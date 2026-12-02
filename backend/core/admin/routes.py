@@ -119,7 +119,8 @@ def register_admin(app, identity, tenants, keys, config=None, modules=None, audi
         if (g := guard(req)) is not None:
             return g
         try:
-            rec, secret = keys.create(body.get("name", ""), body.get("scopes") or [], body.get("tenant_id") or "default")
+            rec, secret = keys.create(body.get("name", ""), body.get("scopes") or [], body.get("tenant_id") or "default",
+                                      ttl_seconds=body.get("ttl_seconds"))
         except ValueError as e:
             return bad(e)
         log(req, "apikey.create", rec["id"], tenant_id=rec["tenant_id"], name=rec["name"], scopes=rec["scopes"])

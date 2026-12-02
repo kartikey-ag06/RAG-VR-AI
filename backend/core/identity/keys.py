@@ -86,14 +86,18 @@ class ApiKeys:
         self.kv, self.tenants = kv, tenants
         self._lock = threading.Lock()
 
-    def create(self, name: str, scopes: Iterable[str], tenant_id: str = DEFAULT_TENANT) -> tuple:
+    def create(self, name: str, scopes: Iterable[str], tenant_id: str = DEFAULT_TENANT, *, ttl_seconds: Optional[int] = None) -> tuple:
         """-> (public record, full key). The full key is returned only here - store it safely."""
         scopes = check_scopes(scopes)
         if not self.tenants.get(tenant_id):
             raise ValueError(f"unknown tenant {tenant_id!r}")
+        if ttl_seconds is not None and (type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 86400 * 90):
+            raise ValueError("ttl_seconds must be an integer between 1 and 7776000")
         kid, secret = secrets.token_hex(6), secrets.token_urlsafe(24)
         rec = {"id": kid, "name": str(name or "key").strip()[:60], "tenant_id": tenant_id, "scopes": scopes,
                "secret_sha": _sha(secret), "created": time.time(), "last_used": None, "revoked": None}
+        if ttl_seconds is not None:
+            rec["expires_at"] = rec["created"] + ttl_seconds
         self.kv.kv_put("apikey", kid, rec)
         return self.public(rec), f"{KEY_PREFIX}{kid}.{secret}"
 
@@ -106,6 +110,8 @@ class ApiKeys:
         if not rec or rec.get("revoked") or not secrets.compare_digest(rec.get("secret_sha", ""), _sha(m.group(2))):
             return None
         now = time.time()
+        if rec.get("expires_at") is not None and now >= rec["expires_at"]:
+            return None
         if not rec.get("last_used") or now - rec["last_used"] > LAST_USED_EVERY:
             with self._lock:
                 updated = dict(rec, last_used=now)
@@ -130,7 +136,9 @@ class ApiKeys:
 
     @staticmethod
     def public(rec: dict) -> dict:
-        return {k: v for k, v in rec.items() if k != "secret_sha"}
+        public = {k: v for k, v in rec.items() if k != "secret_sha"}
+        public["expired"] = rec.get("expires_at") is not None and time.time() >= rec["expires_at"]
+        return public
 
     @staticmethod
     def looks_like_key(token: str) -> bool:

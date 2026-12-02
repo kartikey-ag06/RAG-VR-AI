@@ -1,0 +1,83 @@
+{
+  "list_documents": {
+    "type": "object",
+    "properties": {}
+  },
+  "search_documents": {
+    "type": "object",
+    "required": [
+      "query"
+    ],
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "What to look for"
+      },
+      "k": {
+        "type": "integer",
+        "description": "How many passages (1-20)",
+        "default": 6
+      },
+      "machine_id": {
+        "type": "string",
+        "description": "Only documents tagged with this machine id / QR code"
+      }
+    }
+  },
+  "get_page": {
+    "type": "object",
+    "required": [
+      "doc_uid",
+      "page"
+    ],
+    "properties": {
+      "doc_uid": {
+        "type": "string"
+      },
+      "page": {
+        "type": "integer"
+      }
+    }
+  },
+  "get_page_image": {
+    "type": "object",
+    "required": [
+      "doc_uid",
+      "page"
+    ],
+    "properties": {
+      "doc_uid": {
+        "type": "string"
+      },
+      "page": {
+        "type": "integer"
+      },
+      "width": {
+        "type": "integer",
+        "description": "Image width in pixels (200-1600). Default 600."
+      }
+    }
+  },
+  "ask_documents": {
+    "type": "object",
+    "required": [
+      "question"
+    ],
+    "properties": {
+      "question": {
+        "type": "string"
+      },
+      "machine_id": {
+        "type": "string"
+      },
+      "style": {
+        "type": "string",
+        "description": "full (default), glance (3 short points) or spoken (1-2 sentences)"
+      },
+      "lang": {
+        "type": "string",
+        "description": "Answer language, e.g. Hindi. Default English."
+      }
+    }
+  }
+}

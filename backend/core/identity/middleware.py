@@ -17,6 +17,7 @@ class TenantContext:
         try:
             principal, user = self.identity.resolve(Request(scope))
             tenant = principal.tenant_id
+            scope["resolved_tenant"] = tenant
             scope["product_memberships"] = (user or {}).get("products")
         except PolicyDenied as error:
             return await JSONResponse({"error": error.reason}, status_code=error.status)(scope, receive, send)

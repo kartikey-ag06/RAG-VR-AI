@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -217,7 +218,10 @@ class LoadGuard:
             return await self.app(scope, receive, send)
         t0 = time.perf_counter()
         method, path = scope.get("method", "GET"), scope.get("path", "")
-        rid = _header(scope, "x-request-id")[:64] or uuid.uuid4().hex[:12]
+        rid = _header(scope, "x-request-id")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", rid):
+            rid = uuid.uuid4().hex
+        scope.setdefault("state", {})["request_id"] = rid
         state = {"status": 0}
         STATS["requests"] += 1
 
@@ -231,14 +235,17 @@ class LoadGuard:
             await self._guarded(scope, receive, send_logged, method, path)
         except Exception:
             STATS["errors"] += 1
-            log.exception("unhandled error rid=%s %s %s", rid, method, path)
+            log.error("unhandled error rid=%s method=%s route=%s", rid, method,
+                      getattr(scope.get("route"), "path", "unmatched"))
             if not state["status"]:
                 await _send_json(send_logged, 500, {"error": "internal error", "request_id": rid})
         finally:
             ms = (time.perf_counter() - t0) * 1000
             st = state["status"]
             if st >= 500 or st in (413, 429, 503) or ms > SLOW_MS:
-                log.warning("rid=%s %s %s -> %s in %.0f ms (caller %s)", rid, method, path, st, ms, caller_key(scope))
+                route = getattr(scope.get("route"), "path", "unmatched")
+                log.warning("rid=%s method=%s route=%s tenant=%s status=%s duration_ms=%.0f",
+                            rid, method, route, scope.get("resolved_tenant", "unresolved"), st, ms)
 
     async def _guarded(self, scope, receive, send, method, path):
         # 1) body size - refuse before reading

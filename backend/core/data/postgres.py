@@ -127,12 +127,20 @@ class DB:
 
     def put_chunks(self, uid, model, chunks, matrix):
         """chunks: [(page, text)], matrix: normalised embeddings, same order."""
+        if len(chunks) != len(matrix):
+            raise ValueError("chunk and embedding counts differ")
         with self.lock:
-            self._exec("DELETE FROM chunks WHERE uid = %s AND model = %s", (uid, model))
-            rows = [(uid, model, i, p, t, vec_literal(v)) for i, ((p, t), v) in enumerate(zip(chunks, matrix))]
-            for s in range(0, len(rows), 200):
-                self._exec("INSERT INTO chunks(uid, model, ord, page, text, embedding) VALUES (%s,%s,%s,%s,%s,%s::vector)",
-                           many=rows[s:s + 200])
+            if self.conn is None or self.conn.closed:
+                self._connect()
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                # Lock the parent even when this model has no chunks yet.
+                cur.execute("SELECT uid FROM docs WHERE uid = %s FOR UPDATE", (uid,))
+                cur.execute("DELETE FROM chunks WHERE uid = %s AND model = %s", (uid, model))
+                for start in range(0, len(chunks), 200):
+                    rows = [(uid, model, i, *chunks[i], vec_literal(matrix[i]))
+                            for i in range(start, min(start + 200, len(chunks)))]
+                    cur.executemany("INSERT INTO chunks(uid, model, ord, page, text, embedding) "
+                                    "VALUES (%s,%s,%s,%s,%s,%s::vector)", rows)
 
     def get_matrix(self, uid, model, n):
         rows = self.q("SELECT embedding::text FROM chunks WHERE uid = %s AND model = %s ORDER BY ord", (uid, model))
@@ -161,57 +169,67 @@ class DB:
     def delete_revision(self, uid):
         self.x("DELETE FROM revisions WHERE uid = %s", (uid,))
 
+    def _scoped(self, tenant, sql, args):
+        """The policy setting and statement must use the same pooled transaction."""
+        with self.lock:
+            if self.conn is None or self.conn.closed:
+                self._connect()
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute("SELECT set_config('rag.tenant_id', %s, true)", (tenant,))
+                cur.execute(sql, args)
+                return cur.fetchall() if cur.description else []
+
     # ---------- events (question log)
     def add_event(self, ev):
-        self.x("INSERT INTO events(tenant_id, data) VALUES (%s, %s)", (current_tenant(), json.dumps(ev)))
+        self._scoped(current_tenant(), "INSERT INTO events(tenant_id, data) VALUES (%s, %s)", (current_tenant(), json.dumps(ev)))
 
     def events(self):
-        return [r[0] for r in self.q("SELECT data FROM events WHERE tenant_id = %s AND NOT archived ORDER BY id",
+        return [r[0] for r in self._scoped(current_tenant(), "SELECT data FROM events WHERE tenant_id = %s AND NOT archived ORDER BY id",
                                      (current_tenant(),))]
 
     def archive_events(self):
-        self.x("UPDATE events SET archived = true WHERE tenant_id = %s AND NOT archived", (current_tenant(),))
+        self._scoped(current_tenant(), "UPDATE events SET archived = true WHERE tenant_id = %s AND NOT archived", (current_tenant(),))
 
     # ---------- journal: append-only module logs (core/data/journal.py), stored in `events` with a stream name
     def journal_append(self, stream, data):
-        self.x("INSERT INTO events(tenant_id, stream, data) VALUES (%s, %s, %s)", (current_tenant(), stream, json.dumps(data)))
+        self._scoped(current_tenant(), "INSERT INTO events(tenant_id, stream, data) VALUES (%s, %s, %s)", (current_tenant(), stream, json.dumps(data)))
 
     def journal_list(self, stream):
-        return [r[0] for r in self.q("SELECT data FROM events WHERE tenant_id = %s AND stream = %s AND NOT archived "
+        return [r[0] for r in self._scoped(current_tenant(), "SELECT data FROM events WHERE tenant_id = %s AND stream = %s AND NOT archived "
                                      "ORDER BY id", (current_tenant(), stream))]
 
     def journal_archive(self, stream):
-        self.x("UPDATE events SET archived = true WHERE tenant_id = %s AND stream = %s AND NOT archived",
+        self._scoped(current_tenant(), "UPDATE events SET archived = true WHERE tenant_id = %s AND stream = %s AND NOT archived",
                (current_tenant(), stream))
 
     # ---------- small JSON records
     def kv_put(self, kind, id_, data):
         t = tenant_for_kind(kind)
-        self.x("INSERT INTO app_data(tenant_id, kind, id, data) VALUES (%s, %s, %s, %s) ON CONFLICT (tenant_id, kind, id) "
+        self._scoped(tenant_for_kind(kind), "INSERT INTO app_data(tenant_id, kind, id, data) VALUES (%s, %s, %s, %s) ON CONFLICT (tenant_id, kind, id) "
                "DO UPDATE SET data = EXCLUDED.data, updated = now()", (t, kind, str(id_), json.dumps(data)))
 
     def kv_compare_put(self, kind, id_, previous, data):
         key = (tenant_for_kind(kind), kind, str(id_))
         if previous is None:
-            return bool(self.q(
+            return bool(self._scoped(tenant_for_kind(kind),
                 "INSERT INTO app_data(tenant_id, kind, id, data) VALUES (%s, %s, %s, %s) "
                 "ON CONFLICT (tenant_id, kind, id) DO NOTHING RETURNING id",
                 (*key, json.dumps(data)),
             ))
-        return bool(self.q(
+        return bool(self._scoped(tenant_for_kind(kind),
             "UPDATE app_data SET data = %s, updated = now() "
             "WHERE tenant_id = %s AND kind = %s AND id = %s AND data = %s::jsonb RETURNING id",
             (json.dumps(data), *key, json.dumps(previous)),
         ))
 
     def kv_get(self, kind, id_):
-        r = self.q("SELECT data FROM app_data WHERE tenant_id = %s AND kind = %s AND id = %s",
+        r = self._scoped(tenant_for_kind(kind), "SELECT data FROM app_data WHERE tenant_id = %s AND kind = %s AND id = %s",
                    (tenant_for_kind(kind), kind, str(id_)))
         return r[0][0] if r else None
 
     def kv_list(self, kind):
-        return [r[0] for r in self.q("SELECT data FROM app_data WHERE tenant_id = %s AND kind = %s ORDER BY updated DESC",
+        return [r[0] for r in self._scoped(tenant_for_kind(kind), "SELECT data FROM app_data WHERE tenant_id = %s AND kind = %s ORDER BY updated DESC",
                                      (tenant_for_kind(kind), kind))]
 
     def kv_delete(self, kind, id_):
-        self.x("DELETE FROM app_data WHERE tenant_id = %s AND kind = %s AND id = %s", (tenant_for_kind(kind), kind, str(id_)))
+        self._scoped(tenant_for_kind(kind), "DELETE FROM app_data WHERE tenant_id = %s AND kind = %s AND id = %s", (tenant_for_kind(kind), kind, str(id_)))

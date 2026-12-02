@@ -33,7 +33,7 @@ IMG_W, IMG_H = 1000, 1414          # A4 ratio, same width as the PDF page render
 WORDS_PER_TEXT_PAGE = 330          # DOCX/TXT are split into "pages" of about this many words
 
 from core.data.blobs import create_blob_store
-from core.data.tenancy import DEFAULT_TENANT, current_tenant, doc_tenant
+from core.data.tenancy import DEFAULT_TENANT, TENANT_ID_RE, current_tenant, doc_tenant
 from core.knowledge.stopwords import load_stopwords   # generic words + corpus word files (backend/config/stopwords/)
 STOP = load_stopwords(Path(__file__).resolve().parent.parent)
 
@@ -315,18 +315,28 @@ class Store:
         (self.revs_dir / f"{uid}.json").unlink(missing_ok=True)
         if e.get("blob_key"):
             self.blobs.delete(e["blob_key"])
-        self.blobs.delete_prefix(f"pages/{uid}/")
+        self.blobs.delete_prefix(self._page_prefix(uid, e))
         if self.db:
             self.db.delete_doc(uid)
         self.request_rebuild()
         return True
+
+    def _page_prefix(self, uid, entry=None):
+        entry = entry or self.doc_entry(uid)
+        if entry:
+            # Unversioned manifests keep their original keys, including named tenants.
+            prefix = entry.get("blob_namespace", "")
+        else:
+            tenant = current_tenant()
+            prefix = "" if tenant == DEFAULT_TENANT else f"tenants/{tenant}/"
+        return f"{prefix}pages/{uid}/"
 
     def read_blob(self, key: str):
         return self.blobs.get(key)
 
     def read_page_bytes(self, uid: str, page: int, original: bool = False, rev: int = None):
         if rev is not None:
-            key = f"pages/{uid}/p{page:03d}_r{rev}.jpg"
+            key = f"{self._page_prefix(uid)}p{page:03d}_r{rev}.jpg"
             data = self.blobs.get(key)
             if data is not None:
                 return data
@@ -335,13 +345,13 @@ class Store:
         if not original:
             r = self.revs.get(uid, {}).get("pages", {}).get(str(page))
             if r:
-                data = self.blobs.get(f"pages/{uid}/{r['image']}")
+                data = self.blobs.get(f"{self._page_prefix(uid)}{r['image']}")
                 if data is not None:
                     return data
                 p = self.pages / uid / r["image"]
                 if p.exists():
                     return p.read_bytes()
-        data = self.blobs.get(f"pages/{uid}/p{page:03d}.jpg")
+        data = self.blobs.get(f"{self._page_prefix(uid)}p{page:03d}.jpg")
         if data is not None:
             return data
         p = self.pages / uid / f"p{page:03d}.jpg"
@@ -356,7 +366,7 @@ class Store:
     def read_figure_bytes(self, uid: str, file: str):
         if not re.fullmatch(r"fig_p\d{3}_\d+\.jpg", file):
             return None
-        data = self.blobs.get(f"pages/{uid}/{file}")
+        data = self.blobs.get(f"{self._page_prefix(uid)}{file}")
         if data is not None:
             return data
         p = self.pages / uid / file
@@ -418,7 +428,7 @@ class Store:
                              banner=f"REVISED v{version} - approved {when[:10]}" + (f" by {approver}" if approver else ""))
             img_path = self.pages / uid / image
             if img_path.exists():
-                self.blobs.put(f"pages/{uid}/{image}", img_path.read_bytes(), content_type="image/jpeg")
+                self.blobs.put(f"{self._page_prefix(uid)}{image}", img_path.read_bytes(), content_type="image/jpeg")
             rec = {"n": n, "version": version, "page": page, "summary": summary[:500], "approver": approver[:80],
                    "approved": when, "evidence": int(evidence)}
             r["version"] = version
@@ -548,12 +558,17 @@ class Store:
         uid = uuid.uuid4().hex[:12]
         ext = Path(filename).suffix.lower()
         name = safe_name(filename)
+        if not TENANT_ID_RE.fullmatch(tenant_id):
+            raise ValueError("invalid document tenant")
+        namespace = "" if tenant_id == DEFAULT_TENANT else f"tenants/{tenant_id}/"
         (self.files / f"{uid}{ext}").write_bytes(data)
-        blob_key = self.blobs.put(f"docs/{uid}{ext}", data, content_type=_content_type(ext))
+        blob_key = self.blobs.put(f"{namespace}docs/{uid}{ext}", data, content_type=_content_type(ext))
         entry = {"uid": uid, "name": name, "ext": ext, "type": ext[1:].upper(), "size": len(data),
                  "title": pretty_title(name), "pages": 0, "status": "processing", "error": "",
                  "uploaded": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seeded,
                  "sha256": hashlib.sha256(data).hexdigest(), "tenant_id": tenant_id, "blob_key": blob_key}
+        if namespace:
+            entry["blob_namespace"] = namespace
         entry.update(tags=list(tags or []), groups=list(groups or []))     # set before indexing: never briefly public
         with self.lock:
             self.manifest.append(entry)
@@ -600,9 +615,9 @@ class Store:
             if not f.is_file():
                 continue
             if f.suffix == ".jpg":
-                self.blobs.put(f"pages/{uid}/{f.name}", f.read_bytes(), content_type="image/jpeg")
+                self.blobs.put(f"{self._page_prefix(uid)}{f.name}", f.read_bytes(), content_type="image/jpeg")
             elif f.name == "figures.json":
-                self.blobs.put(f"pages/{uid}/figures.json", f.read_bytes(), content_type="application/json")
+                self.blobs.put(f"{self._page_prefix(uid)}figures.json", f.read_bytes(), content_type="application/json")
 
     def _figures_only(self, uid):
         e = self.doc_entry(uid)

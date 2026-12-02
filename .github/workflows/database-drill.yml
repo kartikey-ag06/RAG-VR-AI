@@ -1,0 +1,86 @@
+name: Tenant database and restore drill
+on:
+  pull_request:
+    paths:
+      - 'backend/core/data/**'
+      - 'deploy/tenant-row-security.sql'
+      - '.github/workflows/database-drill.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ephemeral
+          POSTGRES_DB: pilot
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r backend/requirements-dev.txt
+      - name: Exercise both storage implementations
+        env:
+          VR_RAG_TEST_DATABASE_URL: postgresql://postgres:ephemeral@localhost:5432/pilot
+        run: python -m pytest -q tests/test_data.py
+      - name: Apply policies inside disposable service
+        env:
+          DB_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec -i "$DB_CONTAINER" psql -X -U postgres -d pilot -v ON_ERROR_STOP=1 < deploy/tenant-row-security.sql
+          docker exec -i "$DB_CONTAINER" psql -X -U postgres -d pilot -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE drill_reader NOSUPERUSER NOBYPASSRLS;
+          GRANT SELECT, INSERT, UPDATE ON app_data TO drill_reader;
+          INSERT INTO app_data(tenant_id,kind,id,data) VALUES ('pilot-a','drill','marker','{}'),('pilot-b','drill','marker','{}');
+          SET ROLE drill_reader;
+          BEGIN;
+          SELECT set_config('rag.tenant_id','pilot-a',true);
+          DO $$ BEGIN
+            IF (SELECT count(*) FROM app_data WHERE kind='drill') <> 1 OR
+               EXISTS (SELECT 1 FROM app_data WHERE tenant_id='pilot-b') THEN
+              RAISE EXCEPTION 'row isolation failed';
+            END IF;
+          END $$;
+          UPDATE app_data SET data='{"seen":true}' WHERE kind='drill';
+          DO $$ BEGIN
+            BEGIN
+              INSERT INTO app_data(tenant_id,kind,id,data) VALUES ('pilot-b','drill','denied','{}');
+              RAISE EXCEPTION 'cross-tenant insert succeeded';
+            EXCEPTION WHEN insufficient_privilege THEN NULL;
+            END;
+          END $$;
+          COMMIT;
+          DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM app_data WHERE kind='drill') THEN
+              RAISE EXCEPTION 'tenant setting leaked beyond transaction';
+            END IF;
+          END $$;
+          RESET ROLE;
+          DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM app_data WHERE tenant_id='pilot-b' AND kind='drill' AND data <> '{}') THEN
+              RAISE EXCEPTION 'cross-tenant update succeeded';
+            END IF;
+          END $$;
+          SQL
+      - name: Restore to separate database and verify markers and policy
+        env:
+          DB_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec "$DB_CONTAINER" pg_dump -U postgres -Fc -f /tmp/pilot.dump pilot
+          docker exec "$DB_CONTAINER" createdb -U postgres restored
+          docker exec "$DB_CONTAINER" pg_restore -U postgres --exit-on-error -d restored /tmp/pilot.dump
+          docker exec -i "$DB_CONTAINER" psql -X -U postgres -d restored -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN
+            IF (SELECT count(*) FROM app_data WHERE kind='drill') <> 2 OR
+               NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='app_data' AND policyname='rag_tenant') THEN
+              RAISE EXCEPTION 'restored data or policy missing';
+            END IF;
+          END $$;
+          SQL

@@ -143,6 +143,7 @@ CONFIG.declare("ai.vision_enabled", "boolean", True, "Allow this product to use 
 CONFIG.declare("ai.speech_enabled", "boolean", True, "Allow this product to use AI speech transcription")
 CONFIG.declare("ai.provider", "string", "", "AI provider: '', 'groq', 'grok', 'bedrock', or 'foundry'",
                choices=("", "groq", "grok", "bedrock", "foundry"))
+CONFIG.declare("ai.allowed_destinations", "list", [], "Approved AI provider base URLs. Empty inherits unrestricted routing unless an organisation restriction applies.")
 CONFIG.declare("ai.region", "string", "", "Cloud region for AI provider (e.g. us-east-1, ap-south-1)")
 CONFIG.declare("ai.fallback", "string", "", "Comma-separated fallback providers (e.g. groq,grok)")
 CONFIG.declare("ai.daily_cost_usd", "number", 0.0, "Max daily AI cost in USD per tenant; 0 = no limit", min=0.0)

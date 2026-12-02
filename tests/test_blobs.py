@@ -158,3 +158,18 @@ def test_two_stores_share_blobs_without_local_disk_overlap(tmp_path):
     assert shared_blobs.get(entry["blob_key"]) is None
     assert shared_blobs.get(f"pages/{uid}/p001.jpg") is None
     shutil.rmtree(tmp_path, ignore_errors=True)
+
+def test_tenant_upload_and_rendered_page_use_same_namespace(tmp_path):
+    blobs = LocalBlobStore(tmp_path / "objects")
+    store = Store(tmp_path / "instance", blobs=blobs)
+    entry = store.add("check.txt", b"Cold storage receiving inspection temperature check.", tenant_id="pilot-a")
+    uid = entry["uid"]
+    assert entry["blob_key"] == f"tenants/pilot-a/docs/{uid}.txt"
+    page = f"tenants/pilot-a/pages/{uid}/p001.jpg"
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and not blobs.exists(page):
+        time.sleep(0.05)
+    assert blobs.exists(page) and store.read_page_bytes(uid, 1) == blobs.get(page)
+    assert store._page_prefix(uid, {"tenant_id": "pilot-b"}) == f"pages/{uid}/"
+    assert store.delete(uid)
+    assert not blobs.exists(page) and not blobs.exists(entry["blob_key"])
