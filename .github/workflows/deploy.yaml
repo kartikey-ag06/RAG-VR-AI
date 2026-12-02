@@ -167,8 +167,20 @@ jobs:
             echo "Deploying $IMAGE:$NEW_TAG (previous: ${PREV_TAG:-none})"
 
             # secrets GitHub -> .env (only the ones that are set)
-            [ -n "$S_DATABASE_URL" ]        && set_env DATABASE_URL "$S_DATABASE_URL"
-            [ -n "$S_DATABASE_URL_DIRECT" ] && set_env DATABASE_URL_DIRECT "$S_DATABASE_URL_DIRECT"
+            if [ "$(get_env VR_RAG_RESTRICTED_DB_RUNTIME)" = 1 ]; then
+              # The testing runtime DSN is provisioned on the VM and must survive deploys.
+              # Pass the migration credential only to the short-lived migration container.
+              MIGRATION_URL="${S_DATABASE_URL_DIRECT:-$(get_env DATABASE_URL_DIRECT)}"
+              if [ -z "$MIGRATION_URL" ] || [ "$MIGRATION_URL" = "$(get_env DATABASE_URL)" ]; then
+                echo "::error::Restricted mode requires a separate direct migration credential"
+                exit 1
+              fi
+              set_env DATABASE_URL_DIRECT ""
+            else
+              [ -n "$S_DATABASE_URL" ]        && set_env DATABASE_URL "$S_DATABASE_URL"
+              [ -n "$S_DATABASE_URL_DIRECT" ] && set_env DATABASE_URL_DIRECT "$S_DATABASE_URL_DIRECT"
+              MIGRATION_URL="$(get_env DATABASE_URL_DIRECT)"
+            fi
             [ -n "$S_GROQ_API_KEY" ]        && set_env GROQ_API_KEY "$S_GROQ_API_KEY"
             [ -n "$S_ADMIN_TOKEN" ]         && set_env ADMIN_TOKEN "$S_ADMIN_TOKEN"
             [ -n "$S_MCP_TOKEN" ]           && set_env MCP_TOKEN "$S_MCP_TOKEN"
@@ -209,7 +221,7 @@ jobs:
             # 7. migrations against Neon, over the DIRECT connection (backend/migrate.py reads
             #    DATABASE_URL_DIRECT from .env, else DATABASE_URL; with no database it does nothing).
             #    The old version keeps serving while this runs; a failure stops the deploy before any restart.
-            if ! docker compose run --rm --no-deps app python migrate.py; then
+            if ! DATABASE_URL_DIRECT="$MIGRATION_URL" docker compose run --rm --no-deps -e DATABASE_URL_DIRECT app python migrate.py; then
               echo "::error::migration failed - nothing was restarted"
               set_env IMAGE_TAG "${PREV_TAG:-latest}"
               exit 1
