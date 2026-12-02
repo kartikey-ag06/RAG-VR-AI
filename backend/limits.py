@@ -57,6 +57,7 @@ AI_MAX_CONCURRENT = _env_int("AI_MAX_CONCURRENT", 6)           # AI calls runnin
 AI_QUEUE_WAIT = _env_int("AI_QUEUE_WAIT", 20)                  # seconds a call may wait for a free slot
 PROXY_HOPS = _env_int("PROXY_HOPS", 1 if os.environ.get("RENDER") else 0)
 SLOW_MS = _env_int("LOG_SLOW_MS", 2000)
+LOG_ALL_REQUESTS = os.getenv("VR_RAG_LOG_ALL_REQUESTS") == "1"
 
 MB = 1024 * 1024
 BODY_LIMITS = [                     # (path prefix, max bytes) - first match wins
@@ -242,10 +243,13 @@ class LoadGuard:
         finally:
             ms = (time.perf_counter() - t0) * 1000
             st = state["status"]
-            if st >= 500 or st in (413, 429, 503) or ms > SLOW_MS:
+            warning = st >= 500 or st in (413, 429, 503) or ms > SLOW_MS
+            if warning or LOG_ALL_REQUESTS:
                 route = getattr(scope.get("route"), "path", "unmatched")
-                log.warning("rid=%s method=%s route=%s tenant=%s status=%s duration_ms=%.0f",
-                            rid, method, route, scope.get("resolved_tenant", "unresolved"), st, ms)
+                log.log(logging.WARNING if warning else logging.INFO,
+                        "rid=%s method=%s route=%s tenant=%s product=%s status=%s duration_ms=%.0f",
+                        rid, method, route, scope.get("resolved_tenant", "unresolved"),
+                        scope.get("resolved_product", "core"), st, ms)
 
     async def _guarded(self, scope, receive, send, method, path):
         # 1) body size - refuse before reading

@@ -361,6 +361,9 @@ class ModuleContext:
 
     # ------------------------------------------------------------ policy gate
     def check_enabled(self, request_or_tenant=None) -> None:
+        request_scope = getattr(request_or_tenant, "scope", None)
+        if request_scope is not None:
+            request_scope["resolved_product"] = self.module_id
         t = current_tenant() if request_or_tenant is None else _tenant_of(request_or_tenant)
         if not self.kernel.modules.enabled(self.module_id, t):
             raise ModuleDisabled(self.module_id)

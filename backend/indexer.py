@@ -267,7 +267,7 @@ class Store:
                     self._add(f.name, f.read_bytes(), seeded=True)
         for e in self.manifest:                                        # resume unfinished work after a restart
             if e["status"] == "processing":
-                if e["uid"] not in self.queue:
+                if not self.db and e["uid"] not in self.queue:
                     self.queue.append(e["uid"])
             elif e["status"] == "ready" and not (self.pages / e["uid"] / "p001.jpg").exists():
                 self.queue.append("img:" + e["uid"])                   # page images lost (new server): redraw
@@ -304,6 +304,8 @@ class Store:
             e = next((x for x in self.manifest if x["uid"] == uid), None)
             if not e:
                 return False
+            if self.db:
+                self.db.delete_doc(uid)
             self.manifest.remove(e)
             self._save_manifest()
         (self.files / f"{uid}{e['ext']}").unlink(missing_ok=True)
@@ -316,8 +318,6 @@ class Store:
         if e.get("blob_key"):
             self.blobs.delete(e["blob_key"])
         self.blobs.delete_prefix(self._page_prefix(uid, e))
-        if self.db:
-            self.db.delete_doc(uid)
         self.request_rebuild()
         return True
 
@@ -406,10 +406,8 @@ class Store:
             if rev:
                 return rev["text"]
         f = self.pages / uid / "text.json"
-        if not f.exists():
-            return None
-        texts = json.loads(f.read_text("utf-8"))
-        return texts[page - 1] if 1 <= page <= len(texts) else None
+        texts = self.db.texts(uid) if self.db else (json.loads(f.read_text("utf-8")) if f.exists() else None)
+        return texts[page - 1] if texts and 1 <= page <= len(texts) else None
 
     def add_revision(self, uid, page, text, summary="", approver="", evidence=0):
         e = self.doc_entry(uid)
@@ -495,12 +493,13 @@ class Store:
                         t.parent.mkdir(parents=True, exist_ok=True)
                         t.write_text(json.dumps(texts), "utf-8")
                     else:
+                        self.db.requeue_missing_text(e["uid"])
                         e["status"] = "processing"
             self.revs = self.db.revisions() or self.revs
             self._last_sync = time.time()
             print(f"[db] {len(self.manifest)} documents loaded from the database", flush=True)
 
-    def refresh_from_db(self) -> bool:
+    def refresh_from_db(self, *, schedule=True) -> bool:
         """Reload manifest and revisions metadata from Postgres without downloading BYTEA blobs."""
         if not self.db:
             return False
@@ -513,7 +512,7 @@ class Store:
             self._last_sync = time.time()
             if changed:
                 self._save_manifest()
-        if changed:
+        if changed and schedule:
             self.request_rebuild()
         return changed
 
@@ -524,24 +523,33 @@ class Store:
 
     def update_meta(self, uid, **fields):
         """Change title / tags (machine ids) / groups (who may see it) of a document."""
-        with self.lock:
-            e = next((x for x in self.manifest if x["uid"] == uid), None)
-            if not e:
-                return None
-            for k in ("title", "tags", "groups"):
-                if fields.get(k) is not None:
-                    e[k] = fields[k]
-            self._save_manifest()
-            out = dict(e)
+        updates = {key: fields[key] for key in ("title", "tags", "groups") if fields.get(key) is not None}
         if self.db:
-            self.db.put_doc(out)
+            out = self.db.update_doc_fields(uid, updates)
+            if out is None:
+                return None
+            self.refresh_from_db(schedule=False)
+        else:
+            with self.lock:
+                e = next((x for x in self.manifest if x["uid"] == uid), None)
+                if not e:
+                    return None
+                e.update(updates)
+                self._save_manifest()
+                out = dict(e)
         self.request_rebuild()
         return out
 
     def figures(self, uid):
         f = self.pages / uid / "figures.json"
         try:
-            return json.loads(f.read_text("utf-8")) if f.exists() else []
+            if f.exists():
+                return json.loads(f.read_text("utf-8"))
+            if self.db:
+                data = self.blobs.get(f"{self._page_prefix(uid)}figures.json")
+                if data is not None:
+                    return json.loads(data)
+            return []
         except ValueError:
             return []
 
@@ -571,11 +579,11 @@ class Store:
             entry["blob_namespace"] = namespace
         entry.update(tags=list(tags or []), groups=list(groups or []))     # set before indexing: never briefly public
         with self.lock:
+            if self.db:
+                self.db.put_doc(entry, data if self.blobs.name == "local" else None)
             self.manifest.append(entry)
             self._save_manifest()
-        if self.db:
-            self.db.put_doc(entry, data if self.blobs.name == "local" else None)
-        if uid not in self.queue:
+        if not self.db and uid not in self.queue:
             self.queue.append(uid)
         self.wake.set()
         return entry
@@ -586,9 +594,25 @@ class Store:
         tmp.replace(self.manifest_path)
 
     def _worker(self):
+        rebuild_pending = False
         while True:
-            self.wake.wait()
+            signalled = self.wake.wait(5 if self.db else None)
             self.wake.clear()
+            if self.db:
+                try:
+                    changed = self.refresh_from_db(schedule=False)
+                    with self.lock:
+                        pending = any(e["status"] == "processing" for e in self.manifest)
+                    processed = pending and self.db.run_index_job(self._process_durable)
+                    if processed:
+                        self.refresh_from_db(schedule=False)
+                        self.wake.set()
+                    if not (processed or changed or signalled or rebuild_pending):
+                        continue
+                except Exception as ex:
+                    print(f"[index] durable worker retry: {type(ex).__name__}", flush=True)
+                    if not signalled:
+                        continue
             while self.queue:
                 job = self.queue.pop(0)
                 try:                                  # one failing job (e.g. database offline) must not kill the worker
@@ -603,11 +627,13 @@ class Store:
             try:
                 self.state = "indexing"
                 self._rebuild()
+                rebuild_pending = False
             except Exception as ex:      # keep the old snapshot if a rebuild fails
-                print(f"[index] rebuild failed: {ex}", flush=True)
+                rebuild_pending = bool(self.db)
+                print(f"[index] rebuild failed: {type(ex).__name__}", flush=True)
             self.state = "idle"
 
-    def _upload_page_dir(self, uid):
+    def _upload_page_dir(self, uid, entry=None):
         pdir = self.pages / uid
         if not pdir.is_dir():
             return
@@ -615,9 +641,9 @@ class Store:
             if not f.is_file():
                 continue
             if f.suffix == ".jpg":
-                self.blobs.put(f"{self._page_prefix(uid)}{f.name}", f.read_bytes(), content_type="image/jpeg")
+                self.blobs.put(f"{self._page_prefix(uid, entry)}{f.name}", f.read_bytes(), content_type="image/jpeg")
             elif f.name == "figures.json":
-                self.blobs.put(f"{self._page_prefix(uid)}figures.json", f.read_bytes(), content_type="application/json")
+                self.blobs.put(f"{self._page_prefix(uid, entry)}figures.json", f.read_bytes(), content_type="application/json")
 
     def _figures_only(self, uid):
         e = self.doc_entry(uid)
@@ -634,6 +660,27 @@ class Store:
             print(f"[figures] {e['name']}: {len(figs)} diagrams/tables cut out", flush=True)
         except Exception as ex:
             print(f"[figures] {e['name']}: {ex}", flush=True)
+
+    def _process_durable(self, entry, data):
+        uid = entry["uid"]
+        source = self.files / f"{uid}{entry['ext']}"
+        if not source.exists():
+            if data is None and entry.get("blob_key"):
+                data = self.blobs.get(entry["blob_key"])
+            if data is None:
+                return {"status": "error", "error": "Original document unavailable"}, None
+            source.write_bytes(data)
+        try:
+            texts = extract(source, entry["ext"], self.pages / uid, entry["title"])
+        except OSError:
+            raise
+        except Exception:
+            return {"status": "error", "error": "Document extraction failed"}, None
+        # The claim defers retry on storage failure without publishing partial text.
+        self._upload_page_dir(uid, entry)
+        if not any(text.split() for text in texts):
+            return {"pages": len(texts), "status": "error", "error": "No text found"}, None
+        return {"pages": len(texts), "status": "ready", "error": ""}, texts
 
     def _process(self, uid, images_only=False):
         with self.lock:
@@ -657,8 +704,6 @@ class Store:
             e.update(pages=len(texts), status="ready" if words else "error",
                      error="" if words else "No text found (scanned PDF? OCR is not supported yet)")
             print(f"[index] {e['name']}: {len(texts)} pages, {words} words in {time.time() - t0:.1f}s", flush=True)
-            if self.db and words:
-                self.db.put_texts(uid, texts)
         except Exception as ex:
             e.update(status="error", error=str(ex)[:300])
             print(f"[index] {e['name']} FAILED: {ex}", flush=True)
@@ -666,25 +711,25 @@ class Store:
             if e not in self.manifest:                    # deleted while it was being read: do not bring it back
                 return
             self._save_manifest()
-        if self.db:
-            try:
-                self.db.put_doc(dict(e))
-            except Exception as ex:
-                print(f"[db] could not save {e['name']}: {ex}", flush=True)
 
     def _rebuild(self):
         with self.lock:
             docs = [dict(e) for e in self.manifest if e["status"] == "ready"]
         index_docs, chunks, chunk_doc_uid = [], [], []
-        for pos, e in enumerate(docs):
-            texts = json.loads((self.pages / e["uid"] / "text.json").read_text("utf-8"))
+        shared_texts = self.db.texts_for_docs([e["uid"] for e in docs]) if self.db else {}
+        for e in docs:
+            pos = len(index_docs)
+            path = self.pages / e["uid"] / "text.json"
+            texts = shared_texts.get(e["uid"]) if self.db else json.loads(path.read_text("utf-8"))
+            if texts is None:  # removed by another worker since the manifest was read
+                continue
             rev = self.revs.get(e["uid"], {})
             for pno, pr in rev.get("pages", {}).items():         # ProcOps: approved revisions replace the page
                 if 1 <= int(pno) <= len(texts):
                     texts[int(pno) - 1] = pr["text"]
             e["_revn"] = len(rev.get("history", []))
             figs = {}
-            for fg in self.figures(e["uid"]):
+            for fg in self.figures(e["uid"]) if e["ext"] == ".pdf" else ():
                 figs.setdefault(str(fg["page"]), []).append({"k": fg["k"], "kind": fg["kind"], "file": fg["file"],
                                                              "caption": fg["caption"], "w": fg["w"], "h": fg["h"]})
             index_docs.append({"id": pos, "file": e["name"], "title": e["title"], "pages": len(texts),
@@ -720,7 +765,7 @@ class Store:
             for u in chunk_doc_uid:                       # (uid, n-th chunk of that doc) <-> pgvector rows
                 keys.append((u, seen.get(u, 0))); seen[u] = seen.get(u, 0) + 1
             self.snapshot = {"version": version, "index": index, "vocab": vidx, "matrix": matrix,
-                             "uids": [d["uid"] for d in docs], "keys": keys,
+                             "uids": [d["uid"] for d in index_docs], "keys": keys,
                              "keyidx": {k: i for i, k in enumerate(keys)}}
         print(f"[index] ready: {len(docs)} docs, {n} chunks, embeddings {'yes' if matrix is not None else 'no'}", flush=True)
 

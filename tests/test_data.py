@@ -234,3 +234,51 @@ def test_pg_journal_streams_are_per_tenant(pg):
             j.append("no-dot", {})
     finally:
         pg.x("DELETE FROM events WHERE stream IN (%s, %s)", (s1, s2))
+
+@needs_db
+def test_durable_index_job_recovers_and_rebuilds_on_a_second_worker(pg, tmp_path):
+    from indexer import Store
+
+    uid = uuid.uuid4().hex[:12]
+    raw = b"Durable receipt instructions and verified evidence."
+    document = {
+        "uid": uid, "name": "durable.txt", "title": "Durable", "ext": ".txt", "type": "TXT",
+        "status": "processing", "tenant_id": "pilot-index", "uploaded": "2020-01-01",
+    }
+    pg.put_doc(document, raw)
+
+    def interrupted(meta, data):
+        assert meta["uid"] == uid and data == raw
+        assert not pg.run_index_job(lambda *_: pytest.fail("Claimed the same document twice"))
+        raise KeyboardInterrupt("Synthetic worker interruption")
+
+    def ready(store):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if uid in store.snapshot["uids"]:
+                return
+            time.sleep(0.05)
+        pytest.fail("The pending document never reached the searchable snapshot")
+
+    try:
+        with pytest.raises(KeyboardInterrupt, match="Synthetic worker interruption"):
+            pg.run_index_job(interrupted)
+        assert pg.texts(uid) is None
+        assert next(row for row in pg.list_docs() if row["uid"] == uid)["status"] == "processing"
+
+        def storage_failed(*_):
+            raise OSError("Synthetic storage failure")
+
+        with pytest.raises(OSError, match="Synthetic storage failure"):
+            pg.run_index_job(storage_failed)
+        assert not pg.run_index_job(lambda *_: pytest.fail("Retried before the backoff elapsed"))
+        pg.x("UPDATE docs SET updated = now() WHERE uid = %s", (uid,))
+
+        first = Store(tmp_path / "first", db=DB(TEST_DB_URL))
+        ready(first)
+        second = Store(tmp_path / "second", db=DB(TEST_DB_URL))
+        ready(second)
+        assert second.page_text(uid, 1) == raw.decode()
+        assert "Durable receipt instructions" in second.snapshot["index"]["chunks"][-1]["text"]
+    finally:
+        pg.delete_doc(uid)

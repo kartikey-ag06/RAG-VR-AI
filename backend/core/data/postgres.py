@@ -121,6 +121,16 @@ class DB:
             self.x("INSERT INTO docs(uid, meta, data) VALUES (%s, %s, %s) ON CONFLICT (uid) DO UPDATE SET meta = EXCLUDED.meta, "
                    "data = EXCLUDED.data, updated = now()", (meta["uid"], json.dumps(meta), data))
 
+    def update_doc_fields(self, uid, fields):
+        rows = self.q("UPDATE docs SET meta = meta || %s::jsonb WHERE uid = %s RETURNING meta",
+                      (json.dumps(fields), uid))
+        return rows[0][0] if rows else None
+
+    def requeue_missing_text(self, uid):
+        self.x("UPDATE docs SET meta = meta || '{\"status\":\"processing\"}'::jsonb "
+               "WHERE uid = %s AND meta->>'status' = 'ready' "
+               "AND NOT EXISTS (SELECT 1 FROM doc_texts WHERE uid = docs.uid)", (uid,))
+
     def doc_data(self, uid):
         r = self.q("SELECT data FROM docs WHERE uid = %s", (uid,))
         return bytes(r[0][0]) if r and r[0][0] is not None else None
@@ -129,6 +139,39 @@ class DB:
         self.x("DELETE FROM docs WHERE uid = %s", (uid,))
         self.x("DELETE FROM revisions WHERE uid = %s", (uid,))
 
+    def run_index_job(self, process):
+        """Use the durable processing document as the job and release the claim on disconnect."""
+        failure = None
+        with self.psycopg.connect(self.url, connect_timeout=15, prepare_threshold=None) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL idle_in_transaction_session_timeout = '10min'")
+                cur.execute(
+                    "SELECT uid, meta, data FROM docs WHERE meta->>'status' = 'processing' "
+                    "AND updated <= now() ORDER BY updated, uid LIMIT 1 FOR UPDATE SKIP LOCKED"
+                )
+                job = cur.fetchone()
+                if job is None:
+                    return False
+                uid, meta, data = job
+                try:
+                    result, texts = process(meta, bytes(data) if data is not None else None)
+                except Exception as ex:
+                    # A failing storage operation must not continually claim the oldest job.
+                    cur.execute("UPDATE docs SET updated = now() + interval '30 seconds' WHERE uid = %s", (uid,))
+                    failure = ex
+                else:
+                    if texts is not None:
+                        cur.execute(
+                            "INSERT INTO doc_texts(uid, texts) VALUES (%s, %s) "
+                            "ON CONFLICT (uid) DO UPDATE SET texts = EXCLUDED.texts",
+                            (uid, json.dumps(texts)),
+                        )
+                    cur.execute("UPDATE docs SET meta = meta || %s::jsonb, updated = now() WHERE uid = %s",
+                                (json.dumps(result), uid))
+        if failure is not None:
+            raise failure
+        return True
+
     def put_texts(self, uid, texts):
         self.x("INSERT INTO doc_texts(uid, texts) VALUES (%s, %s) ON CONFLICT (uid) DO UPDATE SET texts = EXCLUDED.texts",
                (uid, json.dumps(texts)))
@@ -136,6 +179,11 @@ class DB:
     def texts(self, uid):
         r = self.q("SELECT texts FROM doc_texts WHERE uid = %s", (uid,))
         return r[0][0] if r else None
+
+    def texts_for_docs(self, uids):
+        if not uids:
+            return {}
+        return dict(self.q("SELECT uid, texts FROM doc_texts WHERE uid = ANY(%s)", (uids,)))
 
     # ---------- chunks + embeddings (pgvector)
     def chunk_count(self, uid, model):

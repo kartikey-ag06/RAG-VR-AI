@@ -69,6 +69,20 @@ def test_scope_enforcement_no_key_wrong_scope_revoked_and_pack_scope(protected, 
     assert client.post("/api/v1/packs/demo_pack/approve", headers=pack_hdr).status_code == 401
 
 
+def test_request_telemetry_uses_scoped_product_and_omits_secrets(protected, acme, monkeypatch, caplog):
+    monkeypatch.setattr(limits, "LOG_ALL_REQUESTS", True)
+    secret = key_for(acme, ["demo_pack:approve"])["secret"]
+    headers = {"Authorization": "Bearer " + secret, "X-Request-ID": "telemetry-test"}
+    with caplog.at_level("INFO", logger="vr_rag"):
+        response = client.post("/api/v1/packs/demo_pack/approve?trace_input=private-value", headers=headers)
+    assert response.status_code == 200
+    trace = next(record.message for record in caplog.records if "rid=telemetry-test" in record.message)
+    assert "route=/approve" in trace
+    assert f"tenant={acme} product=demo_pack" in trace
+    assert "status=200" in trace
+    assert secret not in trace and "private-value" not in trace
+
+
 def test_ai_budget_per_tenant_and_offline_fallback(protected, acme, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_test_budget")
     monkeypatch.setattr(backend.HTTP, "post",

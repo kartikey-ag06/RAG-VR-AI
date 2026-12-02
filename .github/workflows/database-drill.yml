@@ -3,6 +3,16 @@ on:
   pull_request:
     paths:
       - 'backend/core/data/**'
+      - 'backend/indexer.py'
+      - 'tests/test_data.py'
+      - 'deploy/tenant-row-security.sql'
+      - '.github/workflows/database-drill.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/core/data/**'
+      - 'backend/indexer.py'
+      - 'tests/test_data.py'
       - 'deploy/tenant-row-security.sql'
       - '.github/workflows/database-drill.yml'
   workflow_dispatch:
