@@ -121,3 +121,19 @@ def test_unavailable_or_invalid_ocr_leaves_fields_unknown(ocr):
 def test_invalid_gtin_checksum_and_ambiguous_date_do_not_yield_verified_values():
     assert parse_gs1("(01)09506000134353(17)270101(10)LOT17") == {}
     assert parse_gs1(f"(01){GTIN}(17)270200(10)LOT17") == {"gtin": GTIN, "lot_number": "LOT17"}
+
+
+def test_sideways_glasses_label_retries_ocr_without_inventing_a_strip():
+    retry = Mock(return_value=json.dumps({
+        "sku": {"value": "SKU-17", "confidence": .99},
+        "lot_number": {"value": "LOT17", "confidence": .99},
+        "expiry_date": {"value": "2027-01-01", "confidence": .99},
+    }))
+    result = extract_label(patterned_label(), expected_sku=RULE.sku, expected_gtin=None,
+                           ocr=lambda: "{}", rotated_ocr=retry)
+    retry.assert_called_once()
+    assert result.ocr_status == "confirmation_required"
+    assert result.observations.lot_number == "LOT17"
+    assert result.observations.expiry_date == date(2027, 1, 1)
+    assert result.observations.temp_strip_state is None
+    assert result.field_confidence["lot_number"] < .95

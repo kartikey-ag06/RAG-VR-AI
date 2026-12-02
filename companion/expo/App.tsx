@@ -161,6 +161,7 @@ export default function App() {
   const [temperature, setTemperature] = useState('');
   const [indicator, setIndicator] = useState<Strip | null>(null);
   const [stripSuggestion, setStripSuggestion] = useState<Strip | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [labelPhoto, setLabelPhoto] = useState<{frame: ReceivingFrame; read: LabelRead; capturedAt: string} | null>(null);
   const [sku, setSku] = useState('');
   const [lotNumber, setLotNumber] = useState('');
@@ -319,7 +320,7 @@ export default function App() {
   async function readLabel() {
     const pallet = session?.active_pallet_id;
     if (busy || !canCapture || !activeOrder || !session || !pallet) return;
-    setBusy(true); clearCapture(true);
+    setBusy(true); clearCapture(true); setPreviewFailed(false);
     try {
       const frame = await Wearables.captureReceivingFrame(activeOrder.id, session.id, pallet);
       const capturedAt = new Date().toISOString();
@@ -332,7 +333,21 @@ export default function App() {
         setObservationSource(read.observations?.source || 'CAMERA_OCR');
         setStripSuggestion(read.observations?.temp_strip_state || null);
         setIndicator(null); setConfirmedFields(false); setOfflineCapture(false);
-        setStatus('Frame checked. Review extracted fields, confirm them, then verify the strip.');
+        const observations = read.observations;
+        const missing = [
+          !observations?.sku && 'SKU',
+          !observations?.lot_number && 'lot',
+          !observations?.expiry_date && 'expiry',
+        ].filter(Boolean);
+        if (!missing.length) {
+          setStatus('Label fields read. Compare them with the photo, then confirm the strip.');
+        } else {
+          const reason = read.ocr_status === 'vision_scope_required'
+            ? 'This Receiver key has no vision access.'
+            : read.ocr_status === 'unavailable' ? 'The server’s label reader is unavailable.'
+              : 'Some label text could not be read.';
+          setStatus(reason + ' Verify or enter: ' + missing.join(', ') + '.');
+        }
       } catch (error) {
         if (!isNetworkFailure(error)) throw error;
         const read: LabelRead = {quality: {accepted: true}, observations: {}};
@@ -480,8 +495,11 @@ export default function App() {
           </>}
           {labelPhoto && session?.active_pallet_id && <>
             <Text accessibilityRole="header" style={s.cardTitle}>Verify pallet {session.active_pallet_id}</Text>
-            <Image accessibilityLabel="Pallet label captured by the glasses" resizeMode="contain"
-              style={s.palletPhoto} source={{uri: labelPhoto.frame.jpeg}} />
+            {previewFailed ? <Text accessibilityRole="alert" style={s.previewText}>
+              Photo preview could not be loaded. Retake the photo if you cannot verify the label.
+            </Text> : <Image accessibilityLabel="Pallet label captured by the glasses" resizeMode="contain"
+              style={s.palletPhoto} source={{uri: 'data:image/jpeg;base64,' + labelPhoto.frame.jpeg}}
+              onError={() => setPreviewFailed(true)} />}
             {offlineCapture && <Text style={s.previewText}>OFFLINE CAPTURE · verdict pending server sync</Text>}
             <Text style={s.help}>Review extracted suggestions. OCR is advisory; confirm the fields you can verify from the label.</Text>
             <TextInput style={s.input} placeholder="SKU" value={sku} editable={!busy} onChangeText={value => { setSku(value); setObservationSource('MANUAL_ENTRY'); setConfirmedFields(false); }} />

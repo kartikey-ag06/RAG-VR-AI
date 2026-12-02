@@ -1014,7 +1014,7 @@ function inspect(order, pallet) {
       scanStatus.textContent = [
         result.barcode_gtin ? "Decoded GTIN " + result.barcode_gtin + "." : "No GS1 barcode read.",
         suggestions.length ? "OCR suggestions to verify and enter manually: " + suggestions.join(", ") + "."
-          : (result.ocr_status === "unavailable" ? "OCR unavailable. Enter verified fields from the label."
+          : (["unavailable", "vision_scope_required"].includes(result.ocr_status) ? "OCR unavailable. Enter verified fields from the label."
             : "Enter missing fields from the label."),
         result.verification.reasons.join(" "),
       ].filter(Boolean).join(" ");

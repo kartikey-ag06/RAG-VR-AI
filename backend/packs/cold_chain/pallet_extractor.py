@@ -110,7 +110,8 @@ def _ocr_fields(raw: str) -> tuple[dict, dict]:
 
 
 def extract_label(image: Image.Image, *, expected_sku: str, expected_gtin: str | None,
-                  ocr: Callable[[], str] | None = None) -> LabelRead:
+                  ocr: Callable[[], str] | None = None,
+                  rotated_ocr: Callable[[], str] | None = None) -> LabelRead:
     barcode = read_barcode(image)
     gtin = barcode.get("gtin")
     fields = {key: barcode[key] for key in BARCODE_FIELDS if key in barcode}
@@ -130,6 +131,16 @@ def extract_label(image: Image.Image, *, expected_sku: str, expected_gtin: str |
                 suggestions, confidence = {}, {}
             else:
                 ocr_status = "no_read"
+                if rotated_ocr and not any(key in suggestions for key in BARCODE_FIELDS):
+                    try:
+                        rotated, rotated_confidence = _ocr_fields(rotated_ocr())
+                    except RuntimeError:
+                        pass
+                    else:
+                        for key in BARCODE_FIELDS:
+                            if key in rotated:
+                                suggestions[key] = rotated[key]
+                                confidence[key] = rotated_confidence[key]
             for key, value in suggestions.items():
                 if key not in fields:
                     fields[key], scores[key] = value, confidence[key]
