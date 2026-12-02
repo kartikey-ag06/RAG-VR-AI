@@ -49,10 +49,10 @@ jobs:
                 fi
                 if [ "$policy_applied" -eq 1 ]; then
                   docker compose run --rm --no-deps -T -e DATABASE_URL_DIRECT app python - <<'PY'
-                  import os,psycopg
-                  with psycopg.connect(os.environ['DATABASE_URL_DIRECT'],connect_timeout=10) as c:
-                      c.execute("SET LOCAL lock_timeout = '8s'")
-                      c.execute("ALTER TABLE public.events DISABLE ROW LEVEL SECURITY; ALTER TABLE public.events NO FORCE ROW LEVEL SECURITY; ALTER TABLE public.app_data DISABLE ROW LEVEL SECURITY; ALTER TABLE public.app_data NO FORCE ROW LEVEL SECURITY;")
+            import os,psycopg
+            with psycopg.connect(os.environ['DATABASE_URL_DIRECT'],connect_timeout=10) as c:
+                c.execute("SET LOCAL lock_timeout = '8s'")
+                c.execute("ALTER TABLE public.events DISABLE ROW LEVEL SECURITY; ALTER TABLE public.events NO FORCE ROW LEVEL SECURITY; ALTER TABLE public.app_data DISABLE ROW LEVEL SECURITY; ALTER TABLE public.app_data NO FORCE ROW LEVEL SECURITY;")
             PY
                 fi
               fi
