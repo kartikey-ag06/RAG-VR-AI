@@ -321,6 +321,7 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
         with cached_config_reads():
             p = provider()
             can_vision = ai.supports("vision") if ai is not None else bool(p and p["name"] == "groq")
+            can_transcribe = ai.supports("transcribe") if ai is not None else bool(p and p["name"] == "groq")
         snap = store.snapshot
         vis = False
         if vision and can_vision:
@@ -329,7 +330,9 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
             except (KeyError, OSError):
                 pass
         return {"api": "v1", "ok": True, "ai": bool(p), "provider": p["name"] if p else "",
-                "photo": vis, "documents": sum(1 for d in snap["index"]["docs"] if doc_tenant(d) == current_tenant()),
+                "photo": vis, "stt": can_transcribe,
+                "search": "hybrid" if snap.get("matrix") is not None else "keyword",
+                "documents": sum(1 for d in snap["index"]["docs"] if doc_tenant(d) == current_tenant()),
                 "index_version": snap["version"],
                 "styles": list(STYLES), "doors": {"mcp": "/mcp", "hud": "/hud", "webxr": "/"}}
 

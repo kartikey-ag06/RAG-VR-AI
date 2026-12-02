@@ -84,7 +84,7 @@ def test_style_rules():
 
 # ---------------------------------------------------------------- /api/v1 without AI
 def test_health_uses_cached_vision_capability(monkeypatch):
-    monkeypatch.setattr(backend.AI, "supports", lambda cap: cap == "vision")
+    monkeypatch.setattr(backend.AI, "supports", lambda cap: cap in {"vision", "transcribe"})
     monkeypatch.setitem(backend.VISION, "cached_available", lambda: True)
 
     def remote_lookup():
@@ -92,7 +92,8 @@ def test_health_uses_cached_vision_capability(monkeypatch):
 
     monkeypatch.setitem(backend.VISION, "status", remote_lookup)
     response = client.get("/api/v1/health")
-    assert response.status_code == 200 and response.json()["photo"] is True
+    assert response.status_code == 200
+    assert response.json()["photo"] is True and response.json()["stt"] is True
 
 
 def test_health_does_not_refresh_expired_configuration(monkeypatch):

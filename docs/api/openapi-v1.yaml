@@ -60,6 +60,12 @@ components:
           type: string
         photo:
           type: boolean
+        stt:
+          type: boolean
+          description: Whether the configured provider supports speech transcription.
+        search:
+          type: string
+          enum: [keyword, hybrid]
         documents:
           type: integer
         index_version:

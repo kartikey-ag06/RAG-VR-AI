@@ -130,13 +130,26 @@ export async function loadLlmConfig() {
   try { cfg = await (await fetch(import.meta.env.BASE_URL + "rag/llm_config.json")).json(); } catch { /* defaults */ }
   cfg.provider = (cfg.provider || "auto").toLowerCase();
   if (cfg.provider === "auto" || cfg.provider === "grok") {
-    // Grok via our local server (server.ps1 holds the API key, the browser never sees it)
-    try {
-      const r = await fetch(apiUrl("/api/grok/status"), { signal: AbortSignal.timeout(1500) });
-      const st = await r.json();
-      cfg.search = st.search || ""; cfg.backend = st.backend || "powershell";
-      if (st.configured) { cfg.provider = st.provider || "grok"; cfg.model = st.model; cfg.stt = !!st.stt; return cfg; }
-    } catch { /* server without Grok support */ }
+    // Use the lightweight capability snapshot before asking the backend.
+    // The legacy status URL remains available for older local servers.
+    for (const path of ["/api/v1/health", "/api/grok/status"]) {
+      try {
+        const r = await fetch(apiUrl(path), { signal: AbortSignal.timeout(8000) });
+        if (!r.ok) continue;
+        const st = await r.json();
+        if (st.api === "v1" && st.ai && typeof st.stt !== "boolean") continue;
+        cfg.search = st.search || "";
+        cfg.backend = st.backend || (st.api === "v1" ? "python" : "powershell");
+        if (st.ai || st.configured) {
+          cfg.provider = st.provider || "grok";
+          cfg.model = st.model;
+          cfg.stt = !!st.stt;
+          return cfg;
+        }
+        // A healthy v1 server can explicitly report that no provider is configured.
+        if (st.api === "v1" && st.ok) break;
+      } catch { /* A legacy local server may expose only /api/grok/status. */ }
+    }
     if (cfg.provider === "grok") { cfg.provider = "none"; cfg.note = "Grok key not found (grok_api_key.txt)"; return cfg; }
   }
   if (cfg.provider === "auto") {
