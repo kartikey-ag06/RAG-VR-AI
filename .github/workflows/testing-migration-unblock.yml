@@ -1,0 +1,35 @@
+name: Unblock testing release queue
+on:
+  push:
+    branches: [codex/testing-migration-unblock]
+permissions:
+  contents: read
+jobs:
+  unblock:
+    runs-on: ubuntu-latest
+    environment: testing
+    timeout-minutes: 4
+    steps:
+      - uses: appleboy/ssh-action@v1
+        env:
+          APP_DIR: ${{ vars.APP_DIR || '/home/azureuser/app' }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: APP_DIR
+          script: |
+            set -eu
+            cd "$APP_DIR"
+            curl -fsS --max-time 5 http://127.0.0.1:8080/healthz >/dev/null
+            for id in $(docker compose ps -q app); do
+              oneoff=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.oneoff"}}' "$id")
+              image=$(docker inspect -f '{{.Config.Image}}' "$id")
+              cmd=$(docker inspect -f '{{json .Config.Cmd}}' "$id")
+              if [ "$oneoff" = True ] && [ "$image" = 'ghcr.io/kartikey-ag06/rag-vr-ai:999e5e57c05c7a448debafb4bd0103ed3784f51d' ] && [ "$cmd" = '["python","migrate.py"]' ]; then
+                docker stop --time 5 "$id"
+                echo 'Stopped the superseded one-off migration task'
+              fi
+            done
+            curl -fsS --max-time 5 http://127.0.0.1:8080/healthz >/dev/null
