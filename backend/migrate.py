@@ -7,8 +7,8 @@ app version starts:
 What it runs is exactly what the app runs at start-up (core/data/postgres.py): the base tables
 (CREATE ... IF NOT EXISTS) and then every pending versioned migration from core/data/migrations.py, under a
 Postgres advisory lock. Running it on its own has two benefits:
-  - it can use Neon's DIRECT (non-pooled) connection string. The advisory lock is a session lock, and Neon's
-    pooler (PgBouncer, transaction mode) may run the lock and the unlock on different server connections;
+  - it can use Neon's DIRECT (non-pooled) connection string for schema setup. The migration advisory lock
+    is transaction-scoped so a pooled connection cannot leave it held after commit or rollback;
   - a broken migration stops the deploy while the old version is still serving traffic.
 
 Safe to run again and again: applied migrations are recorded in schema_migrations and skipped.

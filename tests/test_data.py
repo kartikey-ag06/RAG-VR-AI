@@ -181,6 +181,19 @@ def test_pg_migrations_applied_once(pg):
 
 
 @needs_db
+def test_pg_migrations_skip_legacy_lock_when_schema_is_current(pg):
+    from core.data import migrations
+
+    with pg.psycopg.connect(TEST_DB_URL, autocommit=True) as holder:
+        holder.execute("SELECT pg_advisory_lock(%s)", (migrations.LOCK_ID,))
+        pg.conn.execute("SET statement_timeout = '2s'")
+        try:
+            assert migrations.run(pg.conn) == []
+        finally:
+            pg.conn.execute("RESET statement_timeout")
+
+
+@needs_db
 def test_pg_kv_and_events_are_per_tenant(pg):
     from core.data.tenancy import use_tenant
     k = _kind()

@@ -1,6 +1,6 @@
 """Versioned database migrations (Phase 4 part 2b) - replaces "CREATE TABLE IF NOT EXISTS for everything".
 
-Each migration runs ONCE, inside a transaction (all of it or nothing), and is recorded in schema_migrations.
+Pending migrations run in one transaction and are recorded in schema_migrations.
 A Postgres advisory lock makes sure two servers starting at the same moment never run one twice.
 Rules: never edit a migration that has shipped - add a new one. Prefer additive changes (new columns with
 defaults) so the running old version keeps working during a deploy.
@@ -66,23 +66,28 @@ def pending(applied: set) -> list:
     return [m for m in MIGRATIONS if m[0] not in applied]
 
 
+def _applied(cursor):
+    cursor.execute("SELECT version FROM schema_migrations")
+    return {row[0] for row in cursor.fetchall()}
+
+
 def run(conn, log=print) -> list:
-    """Apply every pending migration on a psycopg connection (autocommit). Returns the versions applied."""
-    done = []
+    """Apply pending migrations using a lock that cannot outlive its transaction."""
     with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('schema_migrations')")
+        if cur.fetchone()[0] is not None and not pending(_applied(cur)):
+            return []
+
+    done = []
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("SET LOCAL lock_timeout = '15s'")
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
         cur.execute(TRACKING)
-        cur.execute("SELECT pg_advisory_lock(%s)", (LOCK_ID,))
-        try:
-            cur.execute("SELECT version FROM schema_migrations")
-            applied = {r[0] for r in cur.fetchall()}
-            for version, name, statements in pending(applied):
-                with conn.transaction():
-                    with conn.cursor() as tx:
-                        for sql in statements:
-                            tx.execute(sql)
-                        tx.execute("INSERT INTO schema_migrations(version, name) VALUES (%s, %s)", (version, name))
-                log(f"[db] migration {version} applied: {name}")
-                done.append(version)
-        finally:
-            cur.execute("SELECT pg_advisory_unlock(%s)", (LOCK_ID,))
-    return done
+        for version, name, statements in pending(_applied(cur)):
+            for statement in statements:
+                cur.execute(statement)
+            cur.execute("INSERT INTO schema_migrations(version, name) VALUES (%s, %s)", (version, name))
+            done.append((version, name))
+    for version, name in done:
+        log(f"[db] migration {version} applied: {name}")
+    return [version for version, _ in done]
