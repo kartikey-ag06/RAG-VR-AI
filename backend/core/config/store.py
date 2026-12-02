@@ -12,6 +12,8 @@ Unknown keys and values of the wrong type are refused: a typo must not silently 
 import re
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Dict, Optional
 
 from core.data.tenancy import TENANT_ID_RE, current_tenant
@@ -20,6 +22,17 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
 MODULE_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
 TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "list": list, "object": dict}
 CACHE_SECONDS = 5
+_CACHED_READS = ContextVar("config_cached_reads", default=False)
+
+
+@contextmanager
+def cached_config_reads():
+    """Use the last known configuration for status reporting without storage I/O."""
+    token = _CACHED_READS.set(True)
+    try:
+        yield
+    finally:
+        _CACHED_READS.reset(token)
 
 
 class ConfigError(ValueError):
@@ -77,7 +90,7 @@ class ConfigStore:
     # ------------------------------------------------------------ read
     def _values(self) -> dict:
         t, values = self._cache
-        if time.time() - t > CACHE_SECONDS:
+        if not _CACHED_READS.get() and time.time() - t > CACHE_SECONDS:
             values = {r["id"]: r for r in self.kv.kv_list("config")}
             self._cache = (time.time(), values)
         return values
@@ -130,7 +143,7 @@ class ConfigStore:
                    "updated": time.time(), "by": actor}
             self.kv.kv_put("config", rid, rec)
             self._history(rid, old, rec, actor)
-            self._cache = (0.0, {})
+            self._cache = (0.0, self._cache[1])
         return rec
 
     def unset(self, key: str, tenant_id: Optional[str] = None, module: Optional[str] = None, actor: str = "") -> bool:
@@ -142,7 +155,7 @@ class ConfigStore:
                 return False
             self.kv.kv_delete("config", rid)
             self._history(rid, old, None, actor)
-            self._cache = (0.0, {})
+            self._cache = (0.0, self._cache[1])
         return True
 
     def rollback(self, key: str, version: int, tenant_id: Optional[str] = None, module: Optional[str] = None,
@@ -167,7 +180,7 @@ class ConfigStore:
                    "updated": time.time(), "by": actor}
             self.kv.kv_put("config", rid, rec)
             self._history(rid, old, rec, actor, rollback_to=version)
-            self._cache = (0.0, {})
+            self._cache = (0.0, self._cache[1])
         return rec
 
     def history(self, key: Optional[str] = None, limit: int = 100) -> list:

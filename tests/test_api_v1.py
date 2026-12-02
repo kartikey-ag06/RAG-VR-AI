@@ -95,6 +95,20 @@ def test_health_uses_cached_vision_capability(monkeypatch):
     assert response.status_code == 200 and response.json()["photo"] is True
 
 
+def test_health_does_not_refresh_expired_configuration(monkeypatch):
+    config = backend.AI.config
+    monkeypatch.setattr(config, "_cache", (0, {}))
+    original = config.kv.kv_list
+
+    def unrelated_reads_only(kind):
+        if kind == "config":
+            pytest.fail("Health attempted a blocking configuration refresh")
+        return original(kind)
+
+    monkeypatch.setattr(config.kv, "kv_list", unrelated_reads_only)
+    assert client.get("/api/v1/health").status_code == 200
+
+
 def test_health_and_documents():
     h = client.get("/api/v1/health").json()
     assert h["api"] == "v1" and h["documents"] >= 1 and h["doors"]["mcp"] == "/mcp"

@@ -47,6 +47,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from core.agents import ApprovalConflict
+from core.config.store import cached_config_reads
 from core.data.tenancy import current_tenant, doc_tenant
 from core.sdk.context import BudgetExceeded, PolicyDenied, Principal
 from frame_gate import evaluate_frame
@@ -317,10 +318,11 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
     # ------------------------------------------------------------ endpoints
     @app.get(f"{API}/health")
     def v1_health():
-        p = provider()
+        with cached_config_reads():
+            p = provider()
+            can_vision = ai.supports("vision") if ai is not None else bool(p and p["name"] == "groq")
         snap = store.snapshot
         vis = False
-        can_vision = ai.supports("vision") if ai is not None else bool(p and p["name"] == "groq")
         if vision and can_vision:
             try:
                 vis = bool(vision["cached_available"]())
