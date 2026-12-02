@@ -1,0 +1,60 @@
+name: Testing Groq API diagnostic
+on:
+  push:
+    branches: [codex/testing-groq-api]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    environment: testing
+    steps:
+      - uses: appleboy/ssh-action@v1
+        env:
+          APP_DIR: ${{ vars.APP_DIR || '/home/azureuser/app' }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: APP_DIR
+          script: |
+            set -eu
+            cd "$APP_DIR"
+            docker compose exec -T app python - <<'PY'
+            import os, httpx, re, psycopg
+            from pathlib import Path
+            def safe_id(value):
+                return value if isinstance(value,str) and re.fullmatch(r'[a-zA-Z0-9_.:/-]{1,100}',value) and '://' not in value else '<unset-or-invalid>'
+            key=os.getenv('GROQ_API_KEY','').strip()
+            if not key:
+                p=Path('/app/groq_api_key.txt')
+                if p.is_file():
+                    key=p.read_text().strip().splitlines()[0].strip()
+            print('deployed_groq_key_present',bool(key))
+            pinned=[]
+            try:
+                with psycopg.connect(os.environ['DATABASE_URL'],connect_timeout=8,options='-c default_transaction_read_only=on') as c:
+                    rows=c.execute("SELECT data->>'key', data->'value', count(*) FROM app_data WHERE kind='config' AND data->>'key' IN ('ai.provider','ai.chat_model','ai.vision_model','ai.stt_model') GROUP BY 1,2 ORDER BY 1,3 DESC").fetchall()
+                for name,value,count in rows:
+                    print('provider_setting',name,safe_id(value),count)
+                    if name=='ai.chat_model' and safe_id(value)==value: pinned.append(value)
+            except Exception as e:
+                print('configuration_probe',type(e).__name__)
+            if not key:
+                raise SystemExit(0)
+            headers={'Authorization':'Bearer '+key}
+            def summary(r):
+                detail=r.json().get('error',{}) if r.headers.get('content-type','').startswith('application/json') and r.status_code!=200 else {}
+                return r.status_code,safe_id(detail.get('type')),safe_id(detail.get('code')),r.headers.get('retry-after','')
+            with httpx.Client(base_url='https://api.groq.com/openai/v1',headers=headers,timeout=15) as client:
+                r=client.get('/models')
+                print('models',*summary(r))
+                if r.status_code!=200: raise SystemExit(0)
+                ids={m['id'] for m in r.json()['data']}
+                print('models_available',len(ids))
+                for p in pinned: print('pinned_model_listed',p,p in ids)
+                for model in dict.fromkeys([*pinned,'llama-3.1-8b-instant','llama-3.3-70b-versatile']):
+                    response=client.post('/chat/completions',json={'model':model,'messages':[{'role':'user','content':'Reply with OK.'}],'max_completion_tokens':8})
+                    print('chat',safe_id(model),*summary(response))
+            PY
