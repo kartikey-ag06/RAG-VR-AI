@@ -72,3 +72,27 @@ def test_identity_removal_visible_across_workers(tmp_path):
     assert worker.user_of(request)["id"] == record["id"]
     issuer.delete_user(record["id"])
     assert worker.user_of(request) is None
+
+
+def test_org_allowlist_cannot_broaden_platform_destinations(tmp_path):
+    import httpx
+    from core.ai.gateway import AIGateway
+    from core.config.store import ConfigStore
+    from core.data.tenancy import active_module, use_tenant
+
+    config = ConfigStore(LocalKV(tmp_path))
+    config.declare("ai.allowed_destinations", "list", [])
+    config.set("ai.allowed_destinations", ["https://api.groq.com/openai/v1"])
+    config.set("ai.allowed_destinations", [], "pilot-a")
+    config.set("ai.allowed_destinations", ["https://api.x.ai/v1"], "pilot-a", "cold_chain")
+    gateway = AIGateway(httpx, {"GROQ_API_KEY": "gsk_test", "XAI_API_KEY": "xai-test"}, tmp_path / "key", tmp_path / "model", config=config)
+
+    with use_tenant("pilot-a"):
+        assert gateway._provider_tuple("grok")[0] is None
+        assert gateway._provider_tuple("groq")[0].name == "groq"
+        token = active_module.set("cold_chain")
+        try:
+            assert gateway._provider_tuple("grok")[0] is None
+            assert gateway._provider_tuple("groq")[0] is None
+        finally:
+            active_module.reset(token)

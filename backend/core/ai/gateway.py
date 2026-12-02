@@ -185,9 +185,8 @@ class AIGateway:
         p = resolve_provider(key, self.http, pname, reg, self.env)
         if p and self.config and "ai.allowed_destinations" in self.config.schema:
             from core.data.tenancy import active_module
-            # A product can narrow an organisation policy, including on fallback.
-            for module in {None, active_module.get()}:
-                allowed = self.config.get("ai.allowed_destinations", module=module)
+            # A narrower scope may restrict each broader policy, including on fallback.
+            for allowed in self.config.policy_values("ai.allowed_destinations", module=active_module.get()):
                 if allowed and p.base_url.rstrip("/") not in allowed:
                     return None, None, ""
         eff_reg = getattr(p, "region", reg) or ""

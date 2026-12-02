@@ -94,6 +94,16 @@ class ConfigStore:
                 return rec["value"]
         return self.schema[key]["default"]
 
+    def policy_values(self, key: str, module: Optional[str] = None) -> list:
+        """Read each explicitly configured layer of an additive policy."""
+        tenant = current_tenant()
+        scopes = ["global", scope_id(tenant)]
+        if module:
+            scopes.append(scope_id(tenant, module))
+        values = self._values()
+        return [values[record_id]["value"] for scope in scopes
+                if (record_id := f"{scope}|{key}") in values]
+
     def overrides(self, tenant_id: Optional[str] = None) -> list:
         """Every stored value (all scopes), or only those that apply to one tenant."""
         out = sorted(self._values().values(), key=lambda r: r["id"])
