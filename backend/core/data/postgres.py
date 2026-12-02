@@ -53,15 +53,31 @@ def vec_literal(v):
 
 
 class DB:
-    def __init__(self, url, dim=384):
+    def __init__(self, url, dim=384, *, restricted_runtime=False):
         import psycopg                                   # imported only when a database is configured
         self.psycopg = psycopg
         self.url, self.dim = url, dim
         self.lock = threading.RLock()
         self.conn = None
         with self.lock:
-            self._exec(SCHEMA.replace("%(dim)s", str(dim)))
-            migrations.run(self.conn)                      # versioned changes after the base tables (Phase 4)
+            if restricted_runtime:
+                try:
+                    [(bypasses_rls,)] = self._exec(
+                        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+                        fetch=True,
+                    )
+                    if bypasses_rls:
+                        raise RuntimeError("PostgreSQL runtime role must be subject to row-level security")
+                    applied = {row[0] for row in self._exec("SELECT version FROM schema_migrations", fetch=True)}
+                    if migrations.pending(applied):
+                        raise RuntimeError("Apply PostgreSQL migrations before starting the restricted runtime")
+                except Exception:
+                    if self.conn is not None:
+                        self.conn.close()
+                    raise
+            else:
+                self._exec(SCHEMA.replace("%(dim)s", str(dim)))
+                migrations.run(self.conn)
 
     # ---------- connection with one automatic reconnect (Neon suspends idle computes)
     def _connect(self):

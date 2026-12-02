@@ -98,13 +98,19 @@ from core.data.tenancy import current_tenant, doc_tenant, use_tenant
 
 
 def _make_db(c):
-    if not database_url(ROOT) or SETTINGS.no_db:
+    url = database_url(ROOT)
+    restricted_runtime = os.environ.get("VR_RAG_RESTRICTED_DB_RUNTIME") == "1"
+    if SETTINGS.no_db or not url:
+        if restricted_runtime:
+            raise RuntimeError("Restricted PostgreSQL runtime requires a database connection")
         return None
     try:
-        db = DB(database_url(ROOT))
+        db = DB(url, restricted_runtime=restricted_runtime)
         print("[db] connected: documents, vectors and app data are stored in Postgres (pgvector)", flush=True)
         return db
     except Exception as _e:
+        if restricted_runtime:
+            raise
         print(f"[db] NOT available, using local files only: {_e}", flush=True)
         return None
 
