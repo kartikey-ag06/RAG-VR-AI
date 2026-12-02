@@ -79,7 +79,19 @@ def test_indexed_sop_and_verified_receiving(monkeypatch):
     else:
         raise AssertionError("Test SOP was not indexed")
     page = API + f'/sop/documents/{doc["uid"]}/pages/1'
-    assert clause in request("GET", page, publisher).json()["text"]
+    with monkeypatch.context() as patch:
+        verify = Mock(wraps=backend.IDENTITY.keys.verify)
+        kv = backend.IDENTITY.keys.kv
+        get = Mock(wraps=kv.kv_get)
+        patch.setattr(backend.IDENTITY.keys, "verify", verify)
+        patch.setattr(kv, "kv_get", get)
+        assert clause in request("GET", page, publisher).json()["text"]
+        verify.assert_called_once()
+        grants = [args for args in get.call_args_list if args.args[0] == "document_access"]
+        assert len(grants) == 1
+        # A second HTTP request must still authenticate against current key state.
+        assert clause in request("GET", page, publisher).json()["text"]
+        assert verify.call_count == 2
     request("GET", page, other, expected=404)
     spec = {"sku": "TEST17", "source": "Approved test SOP", "min_c": 2, "max_c": 8,
             "shelf_days": 14, "product_name": "Test item", "strip_pass_state": "WHITE",

@@ -36,9 +36,18 @@ class Identity:
         h = req.headers.get("authorization", "")
         return h[7:].strip() if h.startswith("Bearer ") else ""
 
+    def resolve_http(self, req) -> Tuple[Principal, Optional[dict]]:
+        """Authenticate once for this HTTP request before setting its tenant context."""
+        result = self.resolve(req)
+        req.scope["_ragvr_http_identity"] = (self, self._bearer(req), self.auth.token_of(req), result)
+        return result
+
     def resolve(self, req) -> Tuple[Principal, Optional[dict]]:
         """-> (principal, user record or None). The user record is what document permissions (groups) use."""
         bearer, token = self._bearer(req), self.auth.token_of(req)
+        cached = getattr(req, "scope", {}).get("_ragvr_http_identity")
+        if cached is not None and cached[:3] == (self, bearer, token):
+            return cached[3]
         for cand in (bearer, token):
             if self.keys.looks_like_key(cand):
                 rec = self.keys.verify(cand)

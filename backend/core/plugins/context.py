@@ -234,6 +234,14 @@ class _Documents:
     def page_text(self, request, uid, page, original=False) -> Optional[str]:
         return self._store.page_text(uid, int(page), original=original) if self._visible(request, uid) else None
 
+    def read_page(self, request, uid, page, *, document_type):
+        """Read a visible, indexed page and its title after one document permission check."""
+        entry = self._visible(request, uid)
+        if (not entry or entry["status"] != "ready" or entry["type"] != document_type
+                or not 1 <= page <= entry["pages"]):
+            return None
+        return entry["title"], self._store.page_text(uid, page) or ""
+
     def add(self, request, filename, data):
         principal = self.ctx.require(request, "knowledge:write")
         entry = self._store.add(filename, data, tenant_id=principal.tenant_id)

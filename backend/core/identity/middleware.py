@@ -15,7 +15,7 @@ class TenantContext:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         try:
-            principal, user = self.identity.resolve(Request(scope))
+            principal, user = self.identity.resolve_http(Request(scope))
             tenant = principal.tenant_id
             scope["resolved_tenant"] = tenant
             scope["product_memberships"] = (user or {}).get("products")

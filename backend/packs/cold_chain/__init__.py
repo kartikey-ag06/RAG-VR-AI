@@ -272,11 +272,11 @@ def register(ctx):
     @ctx.router.get("/sop/documents/{uid}/pages/{page}")
     def sop_page(request: Request, uid: str, page: int):
         access(request, PUBLISH)
-        doc = ctx.documents.get(request, uid)
-        if not doc or doc["status"] != "ready" or doc["type"] != "PDF" or not 1 <= page <= doc["pages"]:
+        result = ctx.documents.read_page(request, uid, page, document_type="PDF")
+        if result is None:
             raise PolicyDenied("SOP PDF page not found", 404)
-        text = ctx.documents.page_text(request, uid, page) or ""
-        return {"text": text, "title": doc["title"], "drafts": draft_rules(text, uid=uid, page=page, title=doc["title"])}
+        title, text = result
+        return {"text": text, "title": title, "drafts": draft_rules(text, uid=uid, page=page, title=title)}
 
     def publish_rule(request, body, principal, citation=None):
         sku = body.sku.upper()
