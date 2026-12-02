@@ -83,6 +83,21 @@ def test_request_telemetry_uses_scoped_product_and_omits_secrets(protected, acme
     assert secret not in trace and "private-value" not in trace
 
 
+def test_admin_request_metrics_are_bounded_and_private(protected):
+    path = "/api/admin/status"
+    assert client.get(path).json()["load"] is None
+    assert client.get("/healthz").status_code == 200
+    before = client.get(path, headers=protected).json()["load"]["request_metrics"]["groups"]["unmetered"]
+    assert client.get("/healthz?client_id=should-not-be-a-label").status_code == 200
+    snapshot = client.get(path, headers=protected).json()["load"]["request_metrics"]
+    after = snapshot["groups"]["unmetered"]
+    assert after["count"] == before["count"] + 1
+    assert sum(after["duration_buckets"]) == after["count"]
+    assert len(after["duration_buckets"]) == len(snapshot["bucket_upper_ms"])
+    assert snapshot["bucket_upper_ms"][-1] is None
+    assert "should-not-be-a-label" not in json.dumps(snapshot)
+
+
 def test_ai_budget_per_tenant_and_offline_fallback(protected, acme, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_test_budget")
     monkeypatch.setattr(backend.HTTP, "post",

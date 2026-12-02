@@ -195,6 +195,25 @@ class DailyBudget:
 BUCKETS = Buckets()
 BUDGET = DailyBudget()
 STATS = {"requests": 0, "limited": 0, "too_large": 0, "ai_busy": 0, "errors": 0, "ai_running": 0}
+LATENCY_BUCKETS_MS = (50, 100, 250, 500, 1000, 2500, 5000, 10000)
+_REQUEST_METRICS = {}
+_METRICS_LOCK = threading.Lock()
+
+
+def _record_request_metric(group, status, elapsed_ms):
+    with _METRICS_LOCK:
+        metrics = _REQUEST_METRICS.setdefault(group, {
+            "count": 0, "server_errors": 0, "limited": 0,
+            "duration_ms_total": 0, "duration_buckets": [0] * (len(LATENCY_BUCKETS_MS) + 1),
+        })
+        metrics["count"] += 1
+        metrics["server_errors"] += status >= 500 or status == 0
+        metrics["limited"] += status in (413, 429)
+        metrics["duration_ms_total"] += round(elapsed_ms)
+        bucket = next((i for i, limit in enumerate(LATENCY_BUCKETS_MS) if elapsed_ms <= limit),
+                      len(LATENCY_BUCKETS_MS))
+        metrics["duration_buckets"][bucket] += 1
+
 
 
 # ------------------------------------------------------------------------------------------------- ASGI helpers
@@ -243,6 +262,7 @@ class LoadGuard:
         finally:
             ms = (time.perf_counter() - t0) * 1000
             st = state["status"]
+            _record_request_metric(route_group(method, path) or "unmetered", st, ms)
             warning = st >= 500 or st in (413, 429, 503) or ms > SLOW_MS
             if warning or LOG_ALL_REQUESTS:
                 route = getattr(scope.get("route"), "path", "unmatched")
@@ -321,8 +341,12 @@ class _TooLarge(Exception):
 
 def snapshot():
     """Numbers for /api/admin/status: how much protection is kicking in."""
+    with _METRICS_LOCK:
+        groups = {group: {**metrics, "duration_buckets": list(metrics["duration_buckets"])}
+                  for group, metrics in _REQUEST_METRICS.items()}
     return {**STATS, **BUDGET.stats(), "ai_max_concurrent": AI_MAX_CONCURRENT,
-            "rates_per_min": {k: v[0] for k, v in LIMITS.items()}, "proxy_hops": PROXY_HOPS}
+            "rates_per_min": {k: v[0] for k, v in LIMITS.items()}, "proxy_hops": PROXY_HOPS,
+            "request_metrics": {"bucket_upper_ms": [*LATENCY_BUCKETS_MS, None], "groups": groups}}
 
 
 def setup_logging():

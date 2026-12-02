@@ -1,0 +1,43 @@
+name: Testing availability and load
+on:
+  schedule:
+    - cron: '17,32,47,2 * * * *'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Probe profile
+        type: choice
+        options: [monitor, load]
+        default: monitor
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/testing_probe.py'
+      - '.github/workflows/testing-monitor.yml'
+permissions:
+  contents: read
+concurrency:
+  group: testing-availability
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Probe the testing deployment
+        env:
+          TESTING_ORIGIN: https://${{ vars.APP_DOMAIN || 'vr.shivankchahal.in' }}
+          PROFILE: ${{ inputs.profile || 'monitor' }}
+        run: python deploy/testing_probe.py --base-url "$TESTING_ORIGIN" --profile "$PROFILE" --report testing-probe.json
+      - name: Save probe measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testing-probe
+          path: testing-probe.json
+          retention-days: 14
+
