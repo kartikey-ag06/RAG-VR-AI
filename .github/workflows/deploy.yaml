@@ -171,9 +171,6 @@ jobs:
               # The testing runtime DSN is provisioned on the VM and must survive deploys.
               # Pass the migration credential only to the short-lived migration container.
               MIGRATION_URL="${S_DATABASE_URL_DIRECT:-$(get_env DATABASE_URL_DIRECT)}"
-              if [ -z "$MIGRATION_URL" ] && [ -s .migration-db-url ]; then
-                IFS= read -r MIGRATION_URL < .migration-db-url
-              fi
               if [ -z "$MIGRATION_URL" ] || [ "$MIGRATION_URL" = "$(get_env DATABASE_URL)" ]; then
                 echo "::error::Restricted mode requires a separate direct migration credential"
                 exit 1
