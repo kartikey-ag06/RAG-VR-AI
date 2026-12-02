@@ -1,0 +1,34 @@
+name: Testing release diagnostics
+on:
+  push:
+    branches: [codex/testing-retention-smoke]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    environment: testing
+    timeout-minutes: 4
+    steps:
+      - uses: appleboy/ssh-action@v1
+        env:
+          APP_DIR: ${{ vars.APP_DIR || '/home/azureuser/app' }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          port: ${{ secrets.VM_SSH_PORT || 22 }}
+          envs: APP_DIR
+          script: |
+            set -eu
+            cd "$APP_DIR"
+            docker compose ps -a --format '{{.Service}} {{.Image}} {{.State}} {{.Health}}'
+            cid=$(docker compose ps -q app)
+            if [ -n "$cid" ]; then
+              docker inspect -f 'restart={{.RestartCount}} oom={{.State.OOMKilled}} status={{.State.Status}}' "$cid"
+            fi
+            for id in $(docker compose ps -q -a app); do
+              docker inspect -f 'image={{.Config.Image}} oneoff={{index .Config.Labels "com.docker.compose.oneoff"}} health={{.State.Health.Status}}' "$id"
+              docker top "$id" -eo pid,comm || true
+            done
+            df -h .
