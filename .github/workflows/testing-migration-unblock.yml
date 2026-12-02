@@ -23,9 +23,10 @@ jobs:
             set -eu
             cd "$APP_DIR"
             curl -fsS --max-time 5 http://127.0.0.1:8080/healthz >/dev/null
-            for id in $(docker compose ps -q app); do
+            for id in $(docker compose ps -q -a app); do
               oneoff=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.oneoff"}}' "$id")
               image=$(docker inspect -f '{{.Config.Image}}' "$id")
+              [ "$(docker inspect -f '{{.State.Running}}' "$id")" = true ] || continue
               case "$oneoff:$image" in
                 True:ghcr.io/kartikey-ag06/rag-vr-ai:999e5e57c05c7a448debafb4bd0103ed3784f51d|True:ghcr.io/kartikey-ag06/rag-vr-ai:eb033e8265a75b5b8268fd3bbdbf18ff4095dfbc)
                   docker stop --time 5 "$id"
