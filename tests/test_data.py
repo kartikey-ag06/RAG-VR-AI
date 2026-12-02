@@ -236,7 +236,7 @@ def test_pg_journal_streams_are_per_tenant(pg):
         pg.x("DELETE FROM events WHERE stream IN (%s, %s)", (s1, s2))
 
 @needs_db
-def test_durable_index_job_recovers_and_rebuilds_on_a_second_worker(pg, tmp_path):
+def test_durable_index_job_recovers_and_rebuilds_on_a_second_worker(pg, tmp_path, monkeypatch):
     from indexer import Store
 
     uid = uuid.uuid4().hex[:12]
@@ -246,10 +246,11 @@ def test_durable_index_job_recovers_and_rebuilds_on_a_second_worker(pg, tmp_path
         "status": "processing", "tenant_id": "pilot-index", "uploaded": "2020-01-01",
     }
     pg.put_doc(document, raw)
+    competitor = pg.background_session()
 
     def interrupted(meta, data):
         assert meta["uid"] == uid and data == raw
-        assert not pg.run_index_job(lambda *_: pytest.fail("Claimed the same document twice"))
+        assert not competitor.run_index_job(lambda *_: pytest.fail("Claimed the same document twice"))
         raise KeyboardInterrupt("Synthetic worker interruption")
 
     def ready(store):
@@ -276,6 +277,10 @@ def test_durable_index_job_recovers_and_rebuilds_on_a_second_worker(pg, tmp_path
 
         first = Store(tmp_path / "first", db=DB(TEST_DB_URL))
         ready(first)
+        assert first.index_db is not first.db and first.index_db.lock is not first.db.lock
+        with monkeypatch.context() as patch:
+            patch.setattr(first.db, "texts", lambda *_: pytest.fail("Cached page queried Postgres"))
+            assert first.page_text(uid, 1) == raw.decode()
         second = Store(tmp_path / "second", db=DB(TEST_DB_URL))
         ready(second)
         assert second.page_text(uid, 1) == raw.decode()

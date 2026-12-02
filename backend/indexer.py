@@ -18,6 +18,7 @@ import math
 import re
 import shutil
 import threading
+import tempfile
 import time
 import uuid
 from collections import Counter
@@ -233,7 +234,8 @@ def _content_type(ext: str) -> str:
 class Store:
     def __init__(self, root: Path, seed_dir: Path = None, db=None, blobs=None):
         self.root = root
-        self.db = db                      # db.DB (Postgres/Neon) or None = local files only
+        self.db = db
+        self.index_db = db.background_session() if db else None
         self.blobs = blobs if blobs is not None else create_blob_store(root)
         self.files, self.pages, self.emb = root / "files", root / "pages", root / "emb"
         for p in (self.files, self.pages, self.emb):
@@ -406,7 +408,10 @@ class Store:
             if rev:
                 return rev["text"]
         f = self.pages / uid / "text.json"
-        texts = self.db.texts(uid) if self.db else (json.loads(f.read_text("utf-8")) if f.exists() else None)
+        try:
+            texts = json.loads(f.read_text("utf-8"))
+        except (FileNotFoundError, ValueError):
+            texts = self.db.texts(uid) if self.db else None
         return texts[page - 1] if texts and 1 <= page <= len(texts) else None
 
     def add_revision(self, uid, page, text, summary="", approver="", evidence=0):
@@ -499,12 +504,13 @@ class Store:
             self._last_sync = time.time()
             print(f"[db] {len(self.manifest)} documents loaded from the database", flush=True)
 
-    def refresh_from_db(self, *, schedule=True) -> bool:
+    def refresh_from_db(self, *, schedule=True, connection=None) -> bool:
         """Reload manifest and revisions metadata from Postgres without downloading BYTEA blobs."""
-        if not self.db:
+        db = connection if connection is not None else self.db
+        if not db:
             return False
-        remote = self.db.list_docs()
-        revs = self.db.revisions() or {}
+        remote = db.list_docs()
+        revs = db.revisions() or {}
         with self.lock:
             changed = (remote != self.manifest) or (revs != self.revs)
             self.manifest = remote
@@ -600,13 +606,26 @@ class Store:
             self.wake.clear()
             if self.db:
                 try:
-                    changed = self.refresh_from_db(schedule=False)
                     with self.lock:
                         pending = any(e["status"] == "processing" for e in self.manifest)
-                    processed = pending and self.db.run_index_job(self._process_durable)
-                    if processed:
-                        self.refresh_from_db(schedule=False)
-                        self.wake.set()
+                    changed = False
+                    if not pending:
+                        changed = self.refresh_from_db(schedule=False, connection=self.index_db)
+                        with self.lock:
+                            pending = any(e["status"] == "processing" for e in self.manifest)
+                    processed = False
+                    if pending:
+                        for _ in range(4):
+                            try:
+                                if not self.index_db.run_index_job(self._process_durable):
+                                    break
+                                processed = True
+                            except Exception as ex:
+                                print(f"[index] durable job deferred: {type(ex).__name__}", flush=True)
+                                break
+                        else:
+                            self.wake.set()
+                        changed = self.refresh_from_db(schedule=False, connection=self.index_db) or changed
                     if not (processed or changed or signalled or rebuild_pending):
                         continue
                 except Exception as ex:
@@ -680,6 +699,16 @@ class Store:
         self._upload_page_dir(uid, entry)
         if not any(text.split() for text in texts):
             return {"pages": len(texts), "status": "error", "error": "No text found"}, None
+        text_path = self.pages / uid / "text.json"
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=text_path.parent,
+                                         prefix=".text-", delete=False) as temporary:
+            scratch = Path(temporary.name)
+            try:
+                json.dump(texts, temporary)
+                temporary.close()
+                scratch.replace(text_path)
+            finally:
+                scratch.unlink(missing_ok=True)
         return {"pages": len(texts), "status": "ready", "error": ""}, texts
 
     def _process(self, uid, images_only=False):
@@ -716,7 +745,7 @@ class Store:
         with self.lock:
             docs = [dict(e) for e in self.manifest if e["status"] == "ready"]
         index_docs, chunks, chunk_doc_uid = [], [], []
-        shared_texts = self.db.texts_for_docs([e["uid"] for e in docs]) if self.db else {}
+        shared_texts = self.index_db.texts_for_docs([e["uid"] for e in docs]) if self.index_db else {}
         for e in docs:
             pos = len(index_docs)
             path = self.pages / e["uid"] / "text.json"
@@ -774,6 +803,13 @@ class Store:
         if self.embedder is None or not chunks:
             return None
         tag = self.model_name.replace("/", "_")
+        db = self.index_db
+        signatures = {}
+        if db:
+            try:
+                signatures = db.embedding_signatures([f"{e['uid']}:{tag}" for e in docs])
+            except Exception as ex:
+                print(f"[db] embedding signatures unavailable: {type(ex).__name__}", flush=True)
         parts = []
         for e in docs:
             mine = [(c["page"], c["text"]) for c, u in zip(chunks, chunk_doc_uid) if u == e["uid"]]
@@ -783,10 +819,10 @@ class Store:
             sig = hashlib.sha1("\x00".join(texts).encode("utf-8")).hexdigest()   # changes when a page is revised
             f = self.emb / (f"{e['uid']}_{tag}.npy" if not e.get("_revn") else f"{e['uid']}_{tag}_r{e['_revn']}.npy")
             m = np.load(f) if f.exists() else None
-            if (m is None or m.shape[0] != len(texts)) and self.db:      # another server already embedded it
+            if (m is None or m.shape[0] != len(texts)) and db:      # another server already embedded it
                 try:
-                    if self.db.kv_get("embsig", f"{e['uid']}:{tag}") == sig:
-                        m = self.db.get_matrix(e["uid"], self.model_name, len(texts))
+                    if signatures.get(f"{e['uid']}:{tag}") == sig:
+                        m = db.get_matrix(e["uid"], self.model_name, len(texts))
                 except Exception as ex:
                     print(f"[db] embeddings read failed: {ex}", flush=True)
             if m is None or m.shape[0] != len(texts):
@@ -794,17 +830,17 @@ class Store:
                     else np.zeros((0, 384), dtype=np.float32)
                 if len(m):
                     m /= np.linalg.norm(m, axis=1, keepdims=True)
-                if self.db:
+                if db:
                     try:
-                        self.db.put_chunks(e["uid"], self.model_name, mine, m)
-                        self.db.kv_put("embsig", f"{e['uid']}:{tag}", sig)
+                        db.put_chunks(e["uid"], self.model_name, mine, m)
+                        db.kv_put("embsig", f"{e['uid']}:{tag}", sig)
                     except Exception as ex:
                         print(f"[db] embeddings write failed: {ex}", flush=True)
-            elif self.db:
+            elif db:
                 try:                                      # make sure pgvector has this document's chunks
-                    if self.db.kv_get("embsig", f"{e['uid']}:{tag}") != sig:
-                        self.db.put_chunks(e["uid"], self.model_name, mine, m)
-                        self.db.kv_put("embsig", f"{e['uid']}:{tag}", sig)
+                    if signatures.get(f"{e['uid']}:{tag}") != sig:
+                        db.put_chunks(e["uid"], self.model_name, mine, m)
+                        db.kv_put("embsig", f"{e['uid']}:{tag}", sig)
                 except Exception as ex:
                     print(f"[db] embeddings sync failed: {ex}", flush=True)
             np.save(f, m)

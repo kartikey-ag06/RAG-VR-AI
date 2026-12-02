@@ -173,6 +173,15 @@ def test_gate_two_instances_store_refresh_from_db(tmp_path):
             self.docs = []
             self.revs = {}
 
+        def background_session(self):
+            return self
+
+        def run_index_job(self, process):
+            return False
+
+        def texts_for_docs(self, uids):
+            return {}
+
         def list_docs(self):
             return list(self.docs)
 

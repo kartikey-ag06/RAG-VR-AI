@@ -53,7 +53,7 @@ def vec_literal(v):
 
 
 class DB:
-    def __init__(self, url, dim=384, *, restricted_runtime=False):
+    def __init__(self, url, dim=384, *, restricted_runtime=False, initialize_schema=True):
         import psycopg                                   # imported only when a database is configured
         self.psycopg = psycopg
         self.url, self.dim = url, dim
@@ -75,9 +75,13 @@ class DB:
                     if self.conn is not None:
                         self.conn.close()
                     raise
-            else:
+            elif initialize_schema:
                 self._exec(SCHEMA.replace("%(dim)s", str(dim)))
                 migrations.run(self.conn)
+
+    def background_session(self):
+        """Use the same credentials without sharing the foreground connection or running DDL."""
+        return type(self)(self.url, self.dim, initialize_schema=False)
 
     # ---------- connection with one automatic reconnect (Neon suspends idle computes)
     def _connect(self):
@@ -131,6 +135,13 @@ class DB:
                "WHERE uid = %s AND meta->>'status' = 'ready' "
                "AND NOT EXISTS (SELECT 1 FROM doc_texts WHERE uid = docs.uid)", (uid,))
 
+    def embedding_signatures(self, keys):
+        tenant = tenant_for_kind("embsig")
+        return dict(self._scoped(
+            tenant, "SELECT id, data FROM app_data WHERE tenant_id = %s AND kind = 'embsig' AND id = ANY(%s)",
+            (tenant, keys),
+        ))
+
     def doc_data(self, uid):
         r = self.q("SELECT data FROM docs WHERE uid = %s", (uid,))
         return bytes(r[0][0]) if r and r[0][0] is not None else None
@@ -142,8 +153,10 @@ class DB:
     def run_index_job(self, process):
         """Use the durable processing document as the job and release the claim on disconnect."""
         failure = None
-        with self.psycopg.connect(self.url, connect_timeout=15, prepare_threshold=None) as conn:
-            with conn.cursor() as cur:
+        with self.lock:
+            if self.conn is None or self.conn.closed:
+                self._connect()
+            with self.conn.transaction(), self.conn.cursor() as cur:
                 cur.execute("SET LOCAL idle_in_transaction_session_timeout = '10min'")
                 cur.execute(
                     "SELECT uid, meta, data FROM docs WHERE meta->>'status' = 'processing' "
