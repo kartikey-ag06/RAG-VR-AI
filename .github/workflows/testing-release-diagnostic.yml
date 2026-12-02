@@ -27,4 +27,8 @@ jobs:
             if [ -n "$cid" ]; then
               docker inspect -f 'restart={{.RestartCount}} oom={{.State.OOMKilled}} status={{.State.Status}}' "$cid"
             fi
+            for id in $(docker compose ps -q -a app); do
+              docker inspect -f 'image={{.Config.Image}} oneoff={{index .Config.Labels "com.docker.compose.oneoff"}} health={{.State.Health.Status}}' "$id"
+              docker top "$id" -eo pid,comm || true
+            done
             df -h .
