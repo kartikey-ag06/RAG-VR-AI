@@ -21,18 +21,9 @@ jobs:
           script: |
             set -eu
             cd "$APP_DIR"
-            docker compose exec -T app python - <<'PY'
-            import concurrent.futures, httpx, os, time, uuid
-            def probe(origin, route):
-                start=time.monotonic()
-                headers={'X-VR-Token':os.environ['ADMIN_TOKEN'],'X-Request-ID':'chat-path-'+uuid.uuid4().hex}
-                data={'question':'Reply briefly with OK.'} if route.endswith('/ask') else {'messages':[{'role':'user','content':'Reply only OK. Synthetic test '+uuid.uuid4().hex[:8]}]}
-                try:
-                    r=httpx.post(origin+route,headers=headers,json=data,timeout=38,trust_env=False)
-                    body=r.json()
-                    print(origin,route,r.status_code,'has_answer',bool(body.get('choices') or body.get('answer')),'mode',body.get('mode',''),'seconds',round(time.monotonic()-start,2),flush=True)
-                except Exception as e:
-                    print(origin,route,type(e).__name__,'seconds',round(time.monotonic()-start,2),flush=True)
-            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(lambda x: probe(*x), [('http://127.0.0.1:8765','/api/grok'),('https://vr.shivankchahal.in','/api/grok'),('https://vr.shivankchahal.in','/api/v1/ask')]))
-            PY
+            docker compose logs --no-color --since=48h app | python3 -c '
+            import sys,re
+            for line in sys.stdin:
+                matches=re.findall(r"AI provider HTTP [0-9]+|AI provider [a-z]+ request failed|PoolTimeout|OperationalError|DeadlockDetected|SerializationFailure|rate_limit_exceeded|service_unavailable|internal_server_error|connection reset by peer|timed out|API error \(HTTP [0-9]+\)",line,re.I)
+                if matches: print("diagnostic",line[:100].split(" INFO")[0][:38] if re.match(r"^[A-Za-z0-9_| :.+-]+$",line[:38]) else "",matches)
+            '
