@@ -122,18 +122,15 @@ class AILedger:
 
         if self.db is not None:
             self.db.x(
-                "INSERT INTO ai_usage_daily(tenant_id, day, calls, prompt_tokens, completion_tokens, cost_usd) "
+                "WITH daily AS (INSERT INTO ai_usage_daily(tenant_id, day, calls, prompt_tokens, completion_tokens, cost_usd) "
                 "VALUES (%s, %s::date, 0, %s, %s, %s) "
                 "ON CONFLICT (tenant_id, day) DO UPDATE SET "
                 "prompt_tokens = ai_usage_daily.prompt_tokens + EXCLUDED.prompt_tokens, "
                 "completion_tokens = ai_usage_daily.completion_tokens + EXCLUDED.completion_tokens, "
-                "cost_usd = ai_usage_daily.cost_usd + EXCLUDED.cost_usd",
-                (tenant_id, day, pt, ct, cost),
-            )
-            self.db.x(
+                "cost_usd = ai_usage_daily.cost_usd + EXCLUDED.cost_usd) "
                 "INSERT INTO ai_ledger(tenant_id, provider, model, capability, prompt_tokens, completion_tokens, cost_usd) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (tenant_id, provider, model, capability, pt, ct, cost),
+                (tenant_id, day, pt, ct, cost, tenant_id, provider, model, capability, pt, ct, cost),
             )
             return cost
 

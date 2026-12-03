@@ -35,6 +35,7 @@ import os
 import re
 import secrets
 import threading
+from time import perf_counter
 import uuid
 from collections import OrderedDict
 from io import BytesIO
@@ -239,15 +240,19 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
         except Exception:
             pass
 
-    def answer(question, machine, style, lang, user, photo=None, k=6, given=None, door="v1"):
-        out, hits = _answer(question, machine, style, lang, user, photo, k, given)
+    def answer(question, machine, style, lang, user, photo=None, k=6, given=None, door="v1", timing=None):
+        out, hits = _answer(question, machine, style, lang, user, photo, k, given, timing)
+        start = perf_counter()
         asked(question, out, hits, door, machine)
+        if timing is not None:
+            timing["event"] = perf_counter() - start
         return out
 
-    def _answer(question, machine, style, lang, user, photo=None, k=6, given=None):
+    def _answer(question, machine, style, lang, user, photo=None, k=6, given=None, timing=None):
         """The one RAG pipeline every door uses: search -> Groq -> parsed answer with citations.
         `given` = (hits, positions) from passages_of(): the client already searched, skip the search."""
         positions = None
+        start = perf_counter()
         if given is not None:
             hits, positions = given
             res = {"mode": "client", "conf": None}
@@ -256,6 +261,9 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
                 x for x in (question, photo.get("object", ""), photo.get("text_seen", ""), photo.get("keywords", "")) if x)
             res = find(query, k, machine, user)
             hits = res["hits"][:k]
+        if timing is not None:
+            timing["retrieval"] = perf_counter() - start
+        start = perf_counter()
         if not provider():
             return offline(hits, res, "no AI key on the server"), hits
         try:
@@ -264,6 +272,9 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
             return offline(hits, res, e.reason), hits
         except Exception as e:
             return offline(hits, res, f"AI error: {e}"), hits
+        finally:
+            if timing is not None:
+                timing["generation"] = perf_counter() - start
         return result(raw, hits, res, positions=positions), hits
 
     def question_of(b, key="question"):
@@ -364,7 +375,7 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
                              for n, h in enumerate(res["hits"])]}
 
     @app.post(f"{API}/ask")
-    def v1_ask(req: Request, _body=JSONB):
+    def v1_ask(req: Request, response: Response, _body=JSONB):
         ok, user = caller(req, ai=True)
         if not ok:
             return denied(user)
@@ -373,7 +384,12 @@ def register(app, store, run_search, llm_complete, llm_stream, auth, provider, v
         if not q:
             return JSONResponse({"error": "question is required"}, 400)
         style, lang = opts(b)
-        return answer(q, b.get("machine_id"), style, lang, user, photo=photo_of(b), given=passages_of(b, user))
+        timing = {}
+        out = answer(q, b.get("machine_id"), style, lang, user, photo=photo_of(b),
+                     given=passages_of(b, user), timing=timing)
+        response.headers["Server-Timing"] = ", ".join(f"{name};dur={seconds * 1000:.1f}"
+                                                     for name, seconds in timing.items())
+        return out
 
     @app.post(f"{API}/ask/stream")
     def v1_ask_stream(req: Request, _body=JSONB):

@@ -9,6 +9,7 @@ import logging
 import queue
 import threading
 import time
+from contextlib import nullcontext
 from collections import deque
 from typing import Callable, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
@@ -115,6 +116,7 @@ class EventBus:
             queue_backend if queue_backend is not None else (PostgresEventQueue(db) if db is not None else None)
         )
         self.poll_interval = poll_interval
+        self._worker_session = getattr(db, "worker_session", nullcontext)
         self.stats = {"published": 0, "delivered": 0, "failed": 0, "dropped": 0, "skipped_disabled": 0}
         self.errors: Dict[str, dict] = {}            # module id -> {"event", "error", "ts"} (last failure)
 
@@ -204,6 +206,10 @@ class EventBus:
                 self._worker.start()
 
     def _run(self):
+        with self._worker_session():
+            self._consume()
+
+    def _consume(self):
         if self._backend is not None:
             while True:
                 try:

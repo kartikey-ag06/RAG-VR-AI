@@ -155,7 +155,11 @@ def test_scan_rejects_bad_photo():
 
 # ---------------------------------------------------------------- /api/v1 with (fake) Groq
 def test_ask_with_ai_cites_pages(fake_groq):
-    a = client.post("/api/v1/ask", json={"question": "What penalty was imposed?", "style": "spoken", "lang": "Hindi"}).json()
+    response = client.post("/api/v1/ask", json={"question": "What penalty was imposed?", "style": "spoken", "lang": "Hindi"})
+    stages = dict(item.strip().split(";dur=") for item in response.headers["server-timing"].split(","))
+    assert set(stages) == {"retrieval", "generation", "event"}
+    assert all(float(duration) >= 0 for duration in stages.values())
+    a = response.json()
     assert a["mode"] == "pdf"
     assert [c["n"] for c in a["citations"]] == [1, 2] and a["citations"][0]["image_url"].endswith(".jpg")
     assert "**" not in a["answer"]

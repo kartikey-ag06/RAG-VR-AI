@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import migrations
@@ -58,6 +59,7 @@ class DB:
         self.psycopg = psycopg
         self.url, self.dim = url, dim
         self.lock = threading.RLock()
+        self._worker = threading.local()
         self.conn = None
         with self.lock:
             if restricted_runtime:
@@ -83,6 +85,18 @@ class DB:
         """Use the same credentials without sharing the foreground connection or running DDL."""
         return type(self)(self.url, self.dim, initialize_schema=False)
 
+    @contextmanager
+    def worker_session(self):
+        """Keep queue polling and its subscriber queries off the HTTP connection."""
+        session = self.background_session()
+        self._worker.session = session
+        try:
+            yield
+        finally:
+            del self._worker.session
+            if session.conn is not None:
+                session.conn.close()
+
     # ---------- connection with one automatic reconnect (Neon suspends idle computes)
     def _connect(self):
         self.conn = self.psycopg.connect(self.url, autocommit=True, connect_timeout=15,
@@ -106,10 +120,14 @@ class DB:
                 time.sleep(1)
 
     def q(self, sql, args=None):
+        if session := getattr(self._worker, "session", None):
+            return session.q(sql, args)
         with self.lock:
             return self._exec(sql, args, fetch=True)
 
     def x(self, sql, args=None, many=None):
+        if session := getattr(self._worker, "session", None):
+            return session.x(sql, args, many)
         with self.lock:
             return self._exec(sql, args, many=many)
 
@@ -248,12 +266,15 @@ class DB:
 
     def _scoped(self, tenant, sql, args):
         """The policy setting and statement must use the same pooled transaction."""
+        if session := getattr(self._worker, "session", None):
+            return session._scoped(tenant, sql, args)
         with self.lock:
             if self.conn is None or self.conn.closed:
                 self._connect()
-            with self.conn.transaction(), self.conn.cursor() as cur:
-                cur.execute("SELECT set_config('rag.tenant_id', %s, true)", (tenant,))
-                cur.execute(sql, args)
+            with self.conn.cursor() as cur:
+                with self.conn.pipeline(), self.conn.transaction():
+                    self.conn.execute("SELECT set_config('rag.tenant_id', %s, true)", (tenant,))
+                    cur.execute(sql, args)
                 return cur.fetchall() if cur.description else []
 
     # ---------- events (question log)

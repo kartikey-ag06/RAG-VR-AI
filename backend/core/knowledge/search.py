@@ -93,8 +93,11 @@ class SearchEngine:
         t0 = time.time()
         try:
             if factory is None:
-                from fastembed import TextEmbedding as factory
-            model = factory(self.embed_model)
+                from fastembed import TextEmbedding
+                # A single query is tiny. Leave CPU available for the HTTP and event workers.
+                model = TextEmbedding(self.embed_model, threads=1)
+            else:
+                model = factory(self.embed_model)
             self.emb.update(state="ready", model=model)
             self.store.model_name, self.store.embedder = self.embed_model, model
             self.store.request_rebuild()                     # embeds any document not cached yet
