@@ -55,7 +55,7 @@ class Auth:
         return current if current and current.get("token_sha") == h else None
 
     def can_see(self, doc_groups, user):
-        if not self.enabled or not doc_groups:
+        if not doc_groups or not self.enabled:
             return True
         if not user:
             return False

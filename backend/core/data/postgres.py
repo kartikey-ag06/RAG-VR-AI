@@ -272,9 +272,23 @@ class DB:
             if self.conn is None or self.conn.closed:
                 self._connect()
             with self.conn.cursor() as cur:
-                with self.conn.pipeline(), self.conn.transaction():
-                    self.conn.execute("SELECT set_config('rag.tenant_id', %s, true)", (tenant,))
-                    cur.execute(sql, args)
+                if self.conn.info.transaction_status == self.psycopg.pq.TransactionStatus.IDLE and self.conn.autocommit:
+                    # Queue the complete transaction in one network exchange. The
+                    # transaction() context synchronises at its boundaries in pipeline mode.
+                    try:
+                        with self.conn.pipeline():
+                            self.conn.execute("BEGIN")
+                            self.conn.execute("SELECT set_config('rag.tenant_id', %s, true)", (tenant,))
+                            cur.execute(sql, args)
+                            self.conn.execute("COMMIT")
+                    except BaseException:
+                        if not self.conn.closed:
+                            self.conn.rollback()
+                        raise
+                else:
+                    with self.conn.transaction():
+                        self.conn.execute("SELECT set_config('rag.tenant_id', %s, true)", (tenant,))
+                        cur.execute(sql, args)
                 return cur.fetchall() if cur.description else []
 
     # ---------- events (question log)

@@ -194,6 +194,16 @@ def test_pg_migrations_skip_legacy_lock_when_schema_is_current(pg):
 
 
 @needs_db
+def test_scoped_pipeline_recovers_after_statement_failure(pg):
+    import psycopg
+
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        pg._scoped("first-org", "SELECT 1 / 0", ())
+    assert pg._scoped("next-org", "SELECT current_setting('rag.tenant_id')", ()) == [("next-org",)]
+    assert pg.q("SELECT nullif(current_setting('rag.tenant_id', true), '')") == [(None,)]
+
+
+@needs_db
 def test_pg_kv_and_events_are_per_tenant(pg):
     from core.data.tenancy import use_tenant
     k = _kind()
