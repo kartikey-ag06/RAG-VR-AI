@@ -97,13 +97,36 @@ def test_model_choice(tmp_path):
 
 
 def test_model_list_failure_falls_back(tmp_path):
+    from requests import Timeout
+
     class Down(FakeHttp):
         def get(self, url, **kw):
-            raise ConnectionError("offline")
+            assert kw["timeout"] <= 3
+            raise Timeout("model discovery timed out")
     g = gw(tmp_path, env={"GROQ_API_KEY": "gsk_x"}, http=Down())
-    assert g.chat_model() == "llama-3.3-70b-versatile" and g.stt_model() == "whisper-large-v3-turbo"
+    assert g.complete([{"role": "user", "content": "test question"}]) == "hello"
+    assert g.http.posts[-1]["json"]["model"] == "openai/gpt-oss-120b"
+    assert g.stt_model() == "whisper-large-v3-turbo"
     with pytest.raises(RuntimeError, match="no AI key"):
         gw(tmp_path).list_models()
+
+
+def test_groq_uses_last_catalogue_only_for_same_account(tmp_path, monkeypatch):
+    from requests import Timeout
+    from core.ai import gateway
+
+    http = FakeHttp(models=["openai/gpt-oss-20b"])
+    g = gw(tmp_path, env={"GROQ_API_KEY": "gsk_first"}, http=http)
+    assert g.chat_model() == "openai/gpt-oss-20b"
+    monkeypatch.setattr(gateway, "MODEL_LIST_TTL", 0)
+
+    def unavailable(*args, **kwargs):
+        raise Timeout()
+
+    monkeypatch.setattr(http, "get", unavailable)
+    assert g.chat_model() == "openai/gpt-oss-20b"
+    g.env["GROQ_API_KEY"] = "gsk_second"
+    assert g.chat_model() == "openai/gpt-oss-120b"
 
 
 def test_payload(tmp_path):

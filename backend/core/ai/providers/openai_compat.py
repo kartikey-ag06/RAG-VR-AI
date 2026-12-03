@@ -4,7 +4,7 @@ import time
 
 from .base import ProviderCapabilities
 
-CHAT_PREFERENCE = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+CHAT_PREFERENCE = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
 FAST_PREFERENCE = ["openai/gpt-oss-20b", "llama-3.1-8b-instant"]
 STT_PREFERENCE = ["whisper-large-v3-turbo", "whisper-large-v3"]
 XAI_CHAT_MODEL = "grok-4.7"
@@ -12,6 +12,8 @@ XAI_CHAT_MODEL = "grok-4.7"
 
 class OpenAICompatProvider:
     """Shared HTTP transport for providers exposing OpenAI-compatible /models and /chat/completions."""
+
+    model_list_timeout = 20
 
     def __init__(self, http, name: str, base_url: str, capabilities: ProviderCapabilities):
         self.http = http
@@ -26,7 +28,7 @@ class OpenAICompatProvider:
         return {"Authorization": f"Bearer {key}"}
 
     def list_models(self, key: str) -> list[str]:
-        r = self.http.get(f"{self.base_url}/models", headers=self._auth(key), timeout=20)
+        r = self.http.get(f"{self.base_url}/models", headers=self._auth(key), timeout=self.model_list_timeout)
         r.raise_for_status()
         return [m["id"] for m in r.json().get("data", [])]
 
@@ -97,6 +99,8 @@ class OpenAICompatProvider:
 
 class GroqProvider(OpenAICompatProvider):
     """Groq OpenAI-compatible adapter (chat, stream, vision, Whisper STT)."""
+
+    model_list_timeout = 3
 
     def __init__(self, http):
         super().__init__(

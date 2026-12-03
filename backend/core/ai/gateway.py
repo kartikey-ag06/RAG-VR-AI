@@ -211,12 +211,18 @@ class AIGateway:
         if self.models_cache.get("t", 0.0) == 0.0:
             self.models_cache["scoped"] = {}
         scoped = self.models_cache.setdefault("scoped", {})
-        entry = scoped.get((p.name, reg))
+        scope = (p.name, reg, hashlib.sha256(key.encode()).digest())
+        entry = scoped.get(scope)
         if entry is not None and time.time() - entry["t"] < MODEL_LIST_TTL:
             return entry["ids"]
-        ids = p.list_models(key)
+        try:
+            ids = p.list_models(key)
+        except (requests.Timeout, requests.ConnectionError):
+            if entry and p.name == "groq":
+                return entry["ids"]
+            raise
         now = time.time()
-        scoped[(p.name, reg)] = {"ids": ids, "t": now}
+        scoped[scope] = {"ids": ids, "t": now}
         self.models_cache.update(ids=ids, t=now)
         return ids
 
@@ -238,6 +244,12 @@ class AIGateway:
             return ""
         if p.name == "grok":
             return p.chat_model([])
+        if p.name == "groq":
+            try:
+                models = self._list_models_for(p, key, reg)
+            except Exception:
+                return FAST_PREFERENCE[0] if fast else CHAT_PREFERENCE[0]
+            return p.chat_model(models, fast=fast)
         scoped = self.model_choice.setdefault("scoped", {})
         bucket = scoped.setdefault((p.name, reg), {})
         slot = "fast" if fast else "chat"
