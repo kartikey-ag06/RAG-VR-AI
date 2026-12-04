@@ -28,13 +28,26 @@
 </style>
 <link rel="stylesheet" href="/theme/vr-theme.css">
 <script src="/theme/vr-shell.js" defer></script>
+<link rel="stylesheet" href="/theme/product-ui.css">
+<script src="/theme/work-queue.js" defer></script>
 </head>
-<body>
+<body class="product-ui">
 <main>
   <header>
-    <div><h1><span>Workspace</span> · synced with the glasses</h1><div class="sub">Pins, work sessions, meetings, your calendar, reminders, notes and scripts. Refreshes every 20 seconds and when you come back to the tab.</div></div>
+    <div><h1>Workspaces</h1><div class="sub">Pins, work sessions, meetings, your calendar, reminders, notes and scripts. Refreshes every 20 seconds and when you come back to the tab.</div></div>
     
   </header>
+  <section class="workspace-directory" aria-labelledby="products-title"><h2 id="products-title">Use cases</h2><ul class="workspace-cards"><li><a href="/cold-chain/capture"><strong>Cold-Chain Receiving</strong><span>Capture labels and verify receiving evidence.</span></a></li><li><a href="/qsr-opening"><strong>QSR Opening</strong><span>Complete opening checks and review store results.</span></a></li><li><a href="/warehouse"><strong>Warehouse QC</strong><span>Review lot holds and quality exceptions.</span></a></li><li><a href="/healthcare"><strong>Healthcare SOP</strong><span>Find cited procedures and review checklists.</span></a></li><li><a href="/procops"><strong>Industrial Field Ops</strong><span>Review field feedback and SOP revisions.</span></a></li><li><a href="/safety-simulator"><strong>VR Safety Simulator</strong><span>Open training assignments and scorecards.</span></a></li></ul></section>
+  <section class="card" aria-labelledby="work-title">
+    <h2 id="work-title">My work queue</h2>
+    <form id="work-sign-in" class="row">
+      <label>Member access token <input name="credential" type="password" required autocomplete="off"></label>
+      <button class="primary">Load my assignments</button>
+    </form>
+    <label>Show assignments <select id="work-filter" disabled><option value="all">All</option><option value="due">Due soon</option><option value="overdue">Overdue</option></select></label>
+    <p id="work-status" role="status"></p><ul id="work-list" class="work-list"></ul>
+  </section>
+  <h2>My workspace activity</h2><p id="workspace-status" role="status"></p>
   <div class="grid">
     <div>
       <section class="card"><h2>📌 Pinned in 3D space <small id="pin-n"></small></h2><div class="pins" id="pins"></div></section>
@@ -62,7 +75,14 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const j = async (u, o) => { const r = await fetch(u, Object.assign({ cache: 'no-store' }, o)); return r.json(); };
+const tok = () => { try { return localStorage.getItem('vr-admin-token') || ''; } catch { return ''; } };
+const j = async (u, o) => {
+  const credential = tok();
+  const headers = new Headers(o?.headers);
+  if (credential && !headers.has('X-VR-Token')) headers.set('X-VR-Token', credential);
+  const r = await fetch(u, {cache: 'no-store', ...o, headers});
+  return r.json();
+};
 const when = (s) => {           // "Today 5:00 PM", "Tomorrow 9:00 AM", "Mon 21 Nov, 10:47 AM"
   if (!s) return '';
   const d = new Date(typeof s === 'number' ? s * 1000 : s), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -73,7 +93,6 @@ const when = (s) => {           // "Today 5:00 PM", "Tomorrow 9:00 AM", "Mon 21 
 let open = null, openMeeting = null, connectors = [];
 let KINDS = '<option value="summary">Session report</option>';   // report kinds: generic + those of switched-on packs
 j('/api/sessions/kinds').then((r) => { KINDS = (r.kinds || []).map((k) => `<option value="${esc(k.kind)}">${esc(k.label)}</option>`).join('') || KINDS; load(); }).catch(() => {});
-const tok = () => { try { return localStorage.getItem('vr-admin-token') || ''; } catch { return ''; } };
 const jp = (u, body, method = 'POST') => j(u, { method, headers: Object.assign({ 'Content-Type': 'application/json' }, tok() ? { 'X-VR-Token': tok() } : {}), body: body ? JSON.stringify(body) : undefined });
 const mins = (s) => s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s';
 function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3500); }
@@ -82,6 +101,12 @@ async function load() {
   const tz = -new Date().getTimezoneOffset();
   const [p, s, r, n, w, mt, cal, src, sc] = await Promise.all([j('/api/pins'), j('/api/sessions'), j('/api/reminders?all=1'), j('/api/notes'), j('/api/workflows'),
     j('/api/meetings'), j('/api/calendar?day=today&tz=' + tz), j('/api/calendar/sources'), j('/api/teleprompter/scripts')]);
+  const lists = [p.pins, s.sessions, r.reminders, n.notes, w.workflows, mt.meetings, cal.events, src.sources, sc.scripts];
+  if (lists.some(list => !Array.isArray(list))) {
+    $('workspace-status').textContent = 'Workspace activity is unavailable for this session.';
+    return;
+  }
+  $('workspace-status').textContent = '';
   $('mts').innerHTML = mt.meetings.length ? `<table><tr><th>Meeting</th><th>Length</th><th>Actions</th><th>Export</th></tr>${mt.meetings.slice(0, 12).map((x) => `<tr>
       <td><a href="#" data-mopen="${x.id}" style="color:var(--accent)">${esc(x.title)}</a><div class="muted">${when(x.started)}${x.status === 'recording' ? ' · <b style="color:var(--bad)">● recording</b>' : ''}</div></td>
       <td class="muted">${mins(x.seconds || 0)} · ${x.segments} lines</td><td>${x.actions}</td>
@@ -158,7 +183,7 @@ document.addEventListener('click', async (e) => {
   }
   load();
 });
-j('/api/connectors').then((c) => { connectors = c.connectors.filter((x) => (c.types[x.type] || {}).dir === 'out' && x.enabled); load(); });
+j('/api/connectors').then((c) => { connectors = (c.connectors || []).filter((x) => (c.types?.[x.type] || {}).dir === 'out' && x.enabled); load(); });
 function confirmDel() { return window.confirm('Delete this meeting and its transcript?'); }
 setInterval(() => { if (!document.hidden && !document.querySelector('select:focus, input:focus, details[open] summary:focus')) load(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });   // fresh data when you come back to the tab

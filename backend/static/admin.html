@@ -63,11 +63,13 @@
   main .org-access-grid label:has(input[type="checkbox"]) { display:flex; align-items:center; }
 </style>
 <script src="/theme/vr-shell.js" defer></script>
+<link rel="stylesheet" href="/theme/product-ui.css">
 </head>
-<body>
+<body class="product-ui">
 <main>
-  <h1><span>Admin</span> · VR_RAG</h1>
+  <h1>Admin Centre</h1>
   <div class="sub">Storage, users and document permissions, packs and settings per organisation, connectors, and the MCP endpoint.</div>
+  <nav class="admin-index" aria-label="Admin sections"><a href="#organisations">Organisations</a><a href="#entitlements">Use cases &amp; AI</a><a href="#member-access">Access &amp; documents</a><a href="#platform-settings">Settings</a><a href="#platform-audit">Events</a></nav>
   <div class="card"><h2>Admin token</h2>
     <div class="row"><input id="tok" type="password" placeholder="ADMIN_TOKEN or an admin user's token (not needed on this computer before users exist)" style="flex:1"><button id="save">Use</button></div>
     <div id="status" class="muted" style="margin-top:8px">Loading...</div></div>
@@ -86,7 +88,7 @@
     <div class="form" id="cform"></div>
     <div class="row" style="margin-top:8px"><button class="go" id="cadd">Save connector</button><span id="cmsg" class="muted"></span></div></div>
 
-  <div class="card"><div class="section-kicker">Platform control plane</div><h2>Organisations</h2>
+  <div class="card" id="organisations"><div class="section-kicker">Platform control plane</div><h2>Organisations</h2>
     <div class="tenant-toolbar"><label>Selected organisation<select id="tenant" disabled aria-describedby="tenant-status"><option value="">Loading organisations…</option></select></label>
       <span class="muted">Each organisation has isolated data, use-case access, AI settings and members.</span></div>
     <p id="tenant-status" class="muted" role="status"></p>
@@ -97,7 +99,7 @@
     </form>
     <p id="tenant-create-message" class="muted" role="status"></p></div>
 
-  <div class="card"><div class="section-kicker">Organisation entitlements</div><h2>Use cases &amp; AI capabilities</h2>
+  <div class="card" id="entitlements"><div class="section-kicker">Organisation entitlements</div><h2>Use cases &amp; AI capabilities</h2>
     <div class="muted">Turn products on for this organisation, control its AI features and model preferences, or remove the product assignment. Removing access revokes product keys and member assignments; operational records remain available for audit.</div>
     <div id="pack-overview" class="pack-summary" style="margin-top:10px"></div>
     <div id="packs"></div></div>
@@ -143,12 +145,12 @@
     <div id="safety-simulator-secret" class="tokenbox"></div>
   </div>
 
-  <div class="card"><h2>Settings</h2>
+  <div class="card" id="platform-settings"><h2>Settings</h2>
     <div class="muted">Global value &lt; organisation value. Leave empty and press <b>Reset</b> to go back to the inherited value.
       Every change is kept in the audit log.</div>
     <div id="config" style="margin-top:8px"></div></div>
 
-  <div class="card"><h2>Recent events</h2>
+  <div class="card" id="platform-audit"><h2>Recent events</h2>
     <div class="muted">What the Core announced (question answered, document changed, ...) and which modules listen.</div>
     <div id="events" style="margin-top:8px"></div></div>
 
@@ -156,7 +158,7 @@
     <div class="muted">Tools: <code>list_documents</code>, <code>search_documents</code>, <code>get_page</code>, <code>ask_documents</code>.
       Set the <code>MCP_TOKEN</code> environment variable on the server to allow access from other computers.</div>
     <pre id="mcp"></pre></div>
-<section class="card"><h2>Organization access</h2>
+<section class="card" id="member-access"><h2>Organization access</h2>
 <label>Organization ID <input id="org-id"></label>
 <button id="org-load">Load members and available roles</button>
 <pre id="org-directory"></pre>
@@ -167,6 +169,14 @@
 <label><input type="checkbox" id="org-manager"> Organization administrator</label></div>
 <div class="row"><button id="org-create">Create member</button><button id="org-update">Update access</button>
 <button id="org-remove">Remove member</button></div>
+<h3>Assign work</h3>
+<form id="assign-work"><div class="org-access-grid">
+<label>Task title <input name="title" maxlength="160" required></label>
+<label>Product ID <input name="product" maxlength="60" required></label>
+<label>Assignee member ID <input name="assignee" maxlength="80" required></label>
+<label>Due <input name="due" type="datetime-local"></label>
+<label>Priority <select name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></label></div>
+<button class="go">Assign task</button><p role="status" id="assign-work-status"></p></form>
 <h3>Document access</h3><p><a href="/product-library">Open the member document library</a></p>
 <div class="org-access-grid"><label>Document ID <input id="org-doc"></label>
 <label>Owner product <input id="org-owner"></label>
@@ -244,7 +254,7 @@ function renderUseCases(packs, values, schema) {
       <div class="pack-state">${badge(m.state)}${m.enabled ? ' · available to this organisation' : ' · hidden for this organisation'}</div>
       ${m.error ? `<div class="bad" style="margin-top:8px">${esc(m.error)}</div>` : ''}
       ${m.last_error ? `<div class="warn" style="margin-top:8px">Listener issue: ${esc(m.last_error.error)}</div>` : ''}
-      <hr class="pack-divider"><div class="ai-title">AI capabilities</div><div class="ai-toggles">${aiControls}</div>
+      <button type="button" data-edit-pack aria-label="Configure AI for ${esc(m.name)}">Configure AI</button><dialog class="pack-settings" aria-label="AI settings for ${esc(m.name)}"><header><h3>${esc(m.name)}</h3><button type="button" data-close-pack>Close</button></header><p class="muted">Organisation: ${esc(T())}</p><div class="ai-title">AI capabilities</div><div class="ai-toggles">${aiControls}</div>
       <div class="pack-model-settings">
         <label class="pack-field">AI provider<select data-ai-model="ai.provider" ${disabled ? 'disabled' : ''}>
           ${[['','Inherited / automatic'],['groq','Groq'],['grok','xAI Grok'],['bedrock','Amazon Bedrock'],['foundry','Azure AI Foundry']].map(([v,l]) => `<option value="${v}" ${provider === v ? 'selected' : ''}>${l}</option>`).join('')}
@@ -252,8 +262,11 @@ function renderUseCases(packs, values, schema) {
         <label class="pack-field">Chat model<input data-ai-model="ai.chat_model" value="${esc(chatModel)}" placeholder="Automatic / inherited" ${disabled ? 'disabled' : ''}></label>
         <label class="pack-field">Vision model<input data-ai-model="ai.vision_model" value="${esc(visionModel)}" placeholder="Automatic / inherited" ${disabled ? 'disabled' : ''}></label>
       </div>
-      <div class="pack-actions"><button data-pack-config-save="${esc(m.id)}" ${disabled ? 'disabled' : ''}>Save AI settings</button>
-        <button class="danger" data-remove-pack="${esc(m.id)}" data-pack-name="${esc(m.name)}">Remove from organisation</button></div>
+      <h4>Storage</h4>
+      <label class="ai-toggle"><input type="checkbox" data-ai-setting="storage.evidence_enabled" ${effective(m.id, 'storage.evidence_enabled') !== false ? 'checked' : ''} ${disabled ? 'disabled' : ''}>Allow inspection evidence storage</label>
+      <p><a href="#member-access" data-open-access>Manage organisation member access</a></p>
+      <div class="pack-actions"><button data-pack-config-save="${esc(m.id)}" ${disabled ? 'disabled' : ''}>Save changes</button></div><p role="status" data-pack-message></p></dialog>
+      <div class="pack-actions"><button class="danger" data-remove-pack="${esc(m.id)}" data-pack-name="${esc(m.name)}">Remove from organisation</button></div>
       <div class="muted" style="margin-top:8px">AI model fields can be left blank to inherit the organisation or server default.</div>
     </article>`;
   }).join('') : '<div class="muted">No use cases are available on this server.</div>';
@@ -433,6 +446,7 @@ for (const [panel, pack] of sectorPanels) $(panel + '-key-form').onsubmit = asyn
 };
 document.addEventListener('change', async (e) => {
   const ai = e.target.closest('[data-ai-setting]');
+  if (ai?.closest('dialog')) return;
   if (ai) {
     const [ok, r] = await api('/api/core/config', { method: 'PUT', body: JSON.stringify({
       key: ai.dataset.aiSetting, value: ai.checked, tenant_id: T(), module: ai.dataset.aiPack,
@@ -446,7 +460,33 @@ document.addEventListener('change', async (e) => {
   if (!ok) alert(r.error || 'failed');
   core();
 });
+document.addEventListener('close', e => {
+  if (!e.target.matches('.pack-settings')) return;
+  e.target.querySelectorAll('input,select').forEach(input => {
+    if (input.type === 'checkbox') input.checked = input.defaultChecked;
+    else if (input.tagName === 'SELECT') {
+      const saved = [...input.options].find(option => option.defaultSelected);
+      if (saved) input.value = saved.value;
+    } else input.value = input.defaultValue;
+  });
+}, true);
 document.addEventListener('click', async (e) => {
+  const editPack = e.target.closest('[data-edit-pack]');
+  if (editPack) {
+    const panel = editPack.parentElement.querySelector('dialog');
+    panel.querySelectorAll('input,select').forEach(input => {
+      input.dataset.initialValue = input.type === 'checkbox' ? String(input.checked) : input.value;
+      input.defaultValue = input.value;
+      if (input.type === 'checkbox') input.defaultChecked = input.checked;
+      if (input.tagName === 'SELECT') input.querySelectorAll('option').forEach(option => { option.defaultSelected = option.selected; });
+    });
+    panel.showModal();
+    return;
+  }
+  const access = e.target.closest('[data-open-access]');
+  if (access) { $('org-id').value = T(); access.closest('dialog').close(); return; }
+  const closePack = e.target.closest('[data-close-pack]');
+  if (closePack) { closePack.closest('dialog').close(); return; }
   const savePack = e.target.closest('[data-pack-config-save]');
   if (savePack) {
     const card = savePack.closest('[data-pack-card]');
@@ -454,15 +494,18 @@ document.addEventListener('click', async (e) => {
     const org = T();
     savePack.disabled = true;
     try {
-      for (const input of card.querySelectorAll('[data-ai-model]')) {
+      for (const input of card.querySelectorAll('[data-ai-model],[data-ai-setting]')) {
+        const key = input.dataset.aiModel || input.dataset.aiSetting;
+        const value = input.type === 'checkbox' ? input.checked : input.value.trim();
+        if (String(value) === input.dataset.initialValue) continue;
         const [ok, result] = await api('/api/core/config', { method: 'PUT', body: JSON.stringify({
-          key: input.dataset.aiModel, value: input.value.trim(), tenant_id: org, module: pack,
+          key, value, tenant_id: org, module: pack,
         }) });
-        if (!ok) throw new Error(result.error || `Could not save ${input.dataset.aiModel}.`);
+        if (!ok) throw new Error(result.error || `Could not save ${key}.`);
       }
       $('tenant-create-message').textContent = `AI settings saved for ${pack} in ${org}.`;
       await core();
-    } catch (error) { $('tenant-create-message').textContent = error.message; }
+    } catch (error) { card.querySelector('[data-pack-message]').textContent = error.message; }
     finally { savePack.disabled = false; }
     return;
   }
@@ -533,6 +576,24 @@ $('org-load').onclick = async () => {
   const roles = await orgAction('/product-roles', 'GET');
   const documents = await orgAction('/documents', 'GET');
   $('org-directory').textContent = JSON.stringify({members, roles, documents}, null, 2);
+};
+$('assign-work').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button');
+  const status = $('assign-work-status');
+  const values = Object.fromEntries(new FormData(form));
+  const org = $('org-id').value.trim();
+  if (!org) { status.textContent = 'Enter the organisation ID first.'; return; }
+  values.due = values.due ? new Date(values.due).toISOString() : null;
+  button.disabled = true;
+  try {
+    const [ok, result] = await api('/api/organizations/' + encodeURIComponent(org) + '/work',
+      {method: 'POST', body: JSON.stringify(values)});
+    status.textContent = ok ? 'Task assigned.' : result.error || 'Could not assign task.';
+    if (ok) form.reset();
+  } catch { status.textContent = 'Could not reach the server.'; }
+  finally { button.disabled = false; }
 };
 const memberPath = () => '/members/' + encodeURIComponent($('org-member').value.trim());
 function memberBody() {

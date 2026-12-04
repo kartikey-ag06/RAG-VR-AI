@@ -1,5 +1,8 @@
 """Organization-scoped membership administration and explicit document sharing."""
 from pathlib import Path
+from datetime import datetime
+from uuid import uuid4
+from typing import Literal
 from fastapi import Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -11,6 +14,18 @@ class Member(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     products: dict[str, list[str]] = Field(default_factory=dict)
     org_admin: bool = False
+
+
+class WorkAssignment(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    product: str
+    assignee: str
+    due: datetime | None = None
+    priority: Literal["low", "normal", "high"] = "normal"
+
+
+class WorkProgress(BaseModel):
+    done: bool
 
 
 class Sharing(BaseModel):
@@ -98,6 +113,48 @@ def register_product_access(app, auth, identity, modules, loader, store, tenants
         auth.delete_user(uid)
         log(req, org, "member.removed", uid)
         return {"removed": True}
+
+    def own_work(req):
+        principal, user = identity.resolve(req)
+        if not user or "products" not in user:
+            raise PolicyDenied("Member sign-in required", 401)
+        return principal.tenant_id, user
+
+    @app.get("/api/my-work")
+    def my_work(req: Request):
+        org, user = own_work(req)
+        with use_tenant(org):
+            return [row for row in auth.kv.kv_list("work_assignment")
+                    if row["assignee"] == user["id"] and row["product"] in user["products"]
+                    and modules.enabled(row["product"], org)]
+
+    @app.post("/api/organizations/{org}/work")
+    def assign_work(req: Request, org: str, body: WorkAssignment):
+        platform = manager(req, org)
+        products(org, [body.product])
+        assignee = member(org, body.assignee, platform)
+        title = body.title.strip()
+        if not title or body.product not in assignee["products"]:
+            raise PolicyDenied("Enter a title and select a member with product access", 422)
+        row = {"id": uuid4().hex, "title": title, "product": body.product,
+               "assignee": body.assignee, "priority": body.priority, "due": body.due.isoformat() if body.due else None, "done": False}
+        with use_tenant(org):
+            auth.kv.kv_put("work_assignment", row["id"], row)
+        log(req, org, "work.assigned", row["id"])
+        return row
+
+    @app.patch("/api/my-work/{uid}")
+    def update_work(req: Request, uid: str, body: WorkProgress):
+        org, user = own_work(req)
+        with use_tenant(org):
+            row = auth.kv.kv_get("work_assignment", uid)
+            if (not row or row["assignee"] != user["id"] or row["product"] not in user["products"]
+                    or not modules.enabled(row["product"], org)):
+                raise PolicyDenied("Assignment unavailable", 404)
+            updated = dict(row, done=body.done)
+            if not auth.kv.kv_compare_put("work_assignment", uid, row, updated):
+                raise PolicyDenied("Assignment changed. Refresh and try again.", 409)
+        return updated
 
     @app.get("/api/organizations/{org}/documents")
     def documents(req: Request, org: str):

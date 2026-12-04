@@ -60,6 +60,14 @@ def test_delegated_membership_reading_and_document_sharing(monkeypatch):
         assert client.get("/product-library").status_code == 200
         assert {p["id"] for p in call("GET", "/api/my-products", user)} == {"cold_chain", "qsr_opening"}
         call("GET", cold + "/session", user)
+        work = call("POST", root + "/work", delegated, {
+            "title": "Check the training pallet", "product": "cold_chain", "assignee": created["member"]["id"],
+        })
+        assert call("GET", "/api/my-work", user) == [work]
+        assert call("GET", "/api/my-work", delegated) == []
+        call("PATCH", "/api/my-work/" + work["id"], delegated, {"done": True}, expected=404)
+        assert call("PATCH", "/api/my-work/" + work["id"], user, {"done": True})["done"]
+
         doc = backend.STORE.add("Receiving.txt", b"Approved procedure", tenant_id=org)
         deadline = time.monotonic() + 30
         while not backend.STORE.page_text(doc["uid"], 1) and time.monotonic() < deadline:
@@ -79,6 +87,9 @@ def test_delegated_membership_reading_and_document_sharing(monkeypatch):
         outsider = call("POST", f"/api/organizations/{other}/members", admin,
                         {"name": "Other receiver", "products": {"qsr_opening": []}})
         foreign = {"X-VR-Token": outsider["token"]}
+        assert call("GET", "/api/my-work", foreign) == []
+        call("PATCH", "/api/my-work/" + work["id"], foreign, {"done": True}, expected=404)
+
         call("PUT", sharing, foreign, {"owner": "qsr_opening"}, expected=403)
         call("PUT", sharing, delegated, {"owner":"cold_chain","shared":["qsr_opening"]})
         call("GET", page, foreign, expected=404)
@@ -89,6 +100,9 @@ def test_delegated_membership_reading_and_document_sharing(monkeypatch):
         call("GET", page, user, expected=404)
         call("PUT", root+"/members/"+created["member"]["id"],delegated,{"name":"Receiver","products":{}})
         call("GET", cold+"/session",user,expected=404)
+        assert call("GET", "/api/my-work", user) == []
+        call("PATCH", "/api/my-work/" + work["id"], user, {"done": False}, expected=404)
+
     finally:
         call("DELETE",root+"/members/"+created["member"]["id"],delegated)
         call("DELETE",root+"/members/"+manager["member"]["id"],admin)
