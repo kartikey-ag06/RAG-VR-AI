@@ -4,178 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Product Document Library · RAG-VR-AI</title>
+<link rel="stylesheet" href="/theme/vr-theme.css">
 <link rel="stylesheet" href="/theme/product-ui.css">
-<style>
-  * { box-sizing:border-box; }
-  body { background:var(--bg); font-size:1rem; line-height:1.5; }
-  .product-nav .current { padding:.4rem .75rem; border-radius:8px; background:#ffffff29; }
-  main { width:min(100% - 2rem, 70rem); margin:clamp(1.5rem,5vw,3.5rem) auto; }
-  h1,h2,p { margin:0; }
-  h1 { font-size:clamp(1.9rem,5vw,2.6rem); letter-spacing:-.035em; line-height:1.12; }
-  h2 { font-size:1.15rem; }
-  .sub { margin-top:.45rem; color:var(--muted); }
-  .library { display:grid; gap:1rem; margin-top:1.5rem; }
-  .card { padding:clamp(1rem,3vw,1.5rem); min-width:0; }
-  label { display:grid; gap:.375rem; min-width:0; font-size:.9rem; font-weight:650; }
-  input,select,button { min-height:44px; padding:.55rem .75rem; font:inherit; border:1px solid var(--line2); border-radius:8px; }
-  input,select { width:100%; min-width:0; }
-  button { cursor:pointer; }
-  :disabled { cursor:default; opacity:.7; }
-  #login { display:flex; align-items:end; flex-wrap:wrap; gap:.75rem; margin-top:1rem; }
-  #login label { flex:1 1 16rem; max-width:30rem; }
-  .filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(5rem,.35fr); gap:1rem; margin-block:1rem; }
-  #status { color:var(--muted); }
-  #status.error { color:var(--bad); }
-  #preview { border-top:1px solid var(--line); margin-top:1rem; padding-top:1rem; }
-  #page-caption { color:var(--muted); font-size:.875rem; }
-  #content { margin-top:1rem; max-width:75ch; white-space:pre-wrap; overflow-wrap:anywhere; }
-  @media(max-width:600px) {
-    .filters { grid-template-columns:minmax(0,1fr); gap:.75rem; }
-    #login label { max-width:none; }
-    #login button { width:100%; }
-  }
-</style>
+<script src="/theme/vr-shell.js" defer></script>
 </head>
 <body class="product-ui">
-<nav class="product-nav" aria-label="Platform">
-  <a href="/workspace"><strong>RAG-VR-AI</strong></a>
-  <a href="/workspace">Workspaces</a>
-  <a href="/product-library" class="current" aria-current="page">Documents</a>
-</nav>
-<main>
+<main class="document-library" aria-labelledby="library-title">
   <header>
-    <h1>Product Document Library</h1>
+    <h1 id="library-title" tabindex="-1">Product Document Library</h1>
     <p class="sub">Read documents available to your assigned products.</p>
   </header>
   <div class="library">
-    <section class="card" aria-labelledby="access-heading">
-      <h2 id="access-heading">Library access</h2>
-      <form id="login">
-        <label>Member credential <input id="credential" required type="password" autocomplete="off" spellcheck="false"></label>
+    <section class="card" aria-labelledby="library-access-heading">
+      <h2 id="library-access-heading">Library access</h2>
+      <form id="library-login">
+        <label>Member credential <input id="library-credential" required type="password" autocomplete="off" spellcheck="false"></label>
         <button type="submit" class="primary">Open library</button>
       </form>
     </section>
-    <section class="card" aria-labelledby="browse-heading">
-      <h2 id="browse-heading">Browse documents</h2>
+    <section class="card" aria-labelledby="library-browse-heading">
+      <h2 id="library-browse-heading">Browse documents</h2>
       <div class="filters">
-        <label>Product <select id="product" disabled><option>Select a product</option></select></label>
-        <label>Document <select id="doc" disabled><option>Select a document</option></select></label>
-        <label>Page <input id="page" type="number" value="1" min="1" max="1" disabled></label>
+        <label>Product <select id="library-product" disabled><option>Select a product</option></select></label>
+        <label>Document <select id="library-doc" disabled><option>Select a document</option></select></label>
+        <label>Page <input id="library-page" type="number" value="1" min="1" max="1" disabled></label>
       </div>
-      <p id="status" role="status">Enter your member credential to load the library.</p>
-      <section id="preview" aria-labelledby="document-title" hidden>
-        <h2 id="document-title"></h2>
-        <p id="page-caption"></p>
-        <article id="content"></article>
+      <p id="library-status" role="status">Enter your member credential to load the library.</p>
+      <section id="library-preview" aria-labelledby="library-document-title" hidden>
+        <h2 id="library-document-title"></h2>
+        <p id="library-page-caption"></p>
+        <article id="library-content"></article>
       </section>
     </section>
   </div>
 </main>
-<script>
-const el = id => document.getElementById(id);
-const credential = el('credential');
-const product = el('product');
-const doc = el('doc');
-const page = el('page');
-const preview = el('preview');
-let generation = 0;
-let activeRequest;
-
-function message(text, error = false) {
-  const status = el('status');
-  status.textContent = text;
-  status.classList.toggle('error', error);
-}
-
-function resetSelect(select, placeholder) {
-  select.replaceChildren(new Option(placeholder, ''));
-  select.disabled = true;
-}
-
-async function get(path, signal) {
-  const response = await fetch(path, {
-    headers: {'X-VR-Token': credential.value.trim()},
-    cache: 'no-store',
-    signal,
-  });
-  if (response.status === 401) throw new Error('Access denied. Check your member credential and try again.');
-  if (response.status === 403) throw new Error('Your credential does not have access to this library item.');
-  if (response.status === 404) throw new Error('This item is no longer available. Reopen the library to refresh your access.');
-  if (!response.ok) throw new Error('Could not load the library. Try again.');
-  return response.json();
-}
-
-async function open(level) {
-  const run = ++generation;
-  activeRequest?.abort();
-  activeRequest = new AbortController();
-  const {signal} = activeRequest;
-  preview.hidden = true;
-  el('content').textContent = '';
-  page.disabled = true;
-  if (level < 2) resetSelect(doc, 'Select a document');
-  if (level === 0) resetSelect(product, 'Select a product');
-  message(level === 3 ? 'Loading page…' : 'Loading library…');
-
-  try {
-    if (level === 0) {
-      const products = await get('/api/my-products', signal);
-      if (run !== generation) return;
-      if (!products.length) return message('No products are assigned to your credential.');
-      product.replaceChildren(...products.map(item => new Option(item.name, item.id)));
-      product.disabled = false;
-    }
-    const base = '/api/products/' + encodeURIComponent(product.value) + '/documents';
-    if (level < 2) {
-      const docs = await get(base, signal);
-      if (run !== generation) return;
-      if (!docs.length) return message('No documents are available for this product.');
-      doc.replaceChildren(...docs.map(item => {
-        const option = new Option(item.title || item.name, item.uid);
-        option.dataset.pages = item.pages;
-        return option;
-      }));
-      doc.disabled = false;
-    }
-    const selection = doc.selectedOptions[0];
-    const total = Number(selection.dataset.pages);
-    page.max = Math.max(1, total || 1);
-    if (level < 3) page.value = 1;
-    if (!total) {
-      page.value = 1;
-      return message('This document has no readable pages yet.');
-    }
-    page.value = Math.min(total, Math.max(1, Math.trunc(page.valueAsNumber || 1)));
-    const result = await get(base + '/' + encodeURIComponent(doc.value) + '/pages/' + page.value, signal);
-    if (run !== generation) return;
-    el('document-title').textContent = selection.textContent;
-    el('page-caption').textContent = 'Page ' + page.value + ' of ' + total;
-    el('content').textContent = result.text || 'No text on this page.';
-    preview.hidden = false;
-    message('');
-  } catch (error) {
-    if (run === generation) message(error.message, true);
-  } finally {
-    if (run === generation) page.disabled = !(Number(doc.selectedOptions[0]?.dataset.pages) > 1);
-  }
-}
-
-el('login').addEventListener('submit', event => { event.preventDefault(); open(0); });
-credential.addEventListener('input', () => {
-  ++generation;
-  activeRequest?.abort();
-  resetSelect(product, 'Select a product');
-  resetSelect(doc, 'Select a document');
-  page.value = 1;
-  page.max = 1;
-  page.disabled = true;
-  preview.hidden = true;
-  el('content').textContent = '';
-  message('Enter your member credential to load the library.');
-});
-product.addEventListener('change', () => open(1));
-doc.addEventListener('change', () => open(2));
-page.addEventListener('change', () => open(3));
+<script type="module">
+import { mountLibrary } from '/theme/product-library.js';
+mountLibrary(document.querySelector('.document-library'));
 </script>
 </body>
 </html>

@@ -83,7 +83,7 @@ def test_cold_chain_phone_and_qa_share_the_companion_capable_shell():
 
 def test_product_workspace_entry_points_and_assets_are_served():
     for path in (
-        "/workspace", "/admin", "/product-library", "/cold-chain",
+        "/workspace", "/admin", "/expert", "/product-library", "/cold-chain",
         "/cold-chain/admin", "/cold-chain/capture", "/qsr-opening",
         "/warehouse", "/healthcare", "/procops", "/safety-simulator",
     ):
@@ -95,6 +95,7 @@ def test_product_workspace_entry_points_and_assets_are_served():
     for path, media_type in (
         ("/theme/product-ui.css", "text/css"),
         ("/theme/vr-shell.js", "javascript"),
+        ("/theme/product-library.js", "javascript"),
         ("/theme/work-queue.js", "javascript"),
         ("/cold-chain/app.js", "javascript"),
         ("/qsr-opening/app.js", "javascript"),
@@ -106,3 +107,17 @@ def test_product_workspace_entry_points_and_assets_are_served():
 
     assert 'href="/cold-chain"' in client.get("/workspace").text
     assert "/product-library" in client.get("/theme/vr-shell.js").text
+
+
+def test_expert_field_ops_and_library_use_shared_top_navigation():
+    for path in ("/expert", "/procops", "/admin", "/product-library"):
+        html = client.get(path).text
+        assert 'src="/theme/vr-shell.js"' in html, path
+        assert '<body class="product-ui' in html, path
+        assert '<aside class="workflow-rail">' not in html, path
+    expert = client.get("/expert").text
+    assert 'id="remote"' in expert and 'id="chat"' in expert and '/api/expert/rooms' in expert
+    library = client.get("/product-library").text
+    assert '<main class="document-library"' in library
+    assert 'id="library-credential"' in library
+    assert '/theme/product-library.js' in library

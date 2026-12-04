@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VR_RAG - Remote expert</title>
+<title>Remote Expert · RAG-VR-AI</title>
 <style>
   :root { --bg:#0b0f19; --card:#121a2b; --line:#26324d; --text:#e8ecf4; --muted:#8a95ab; --accent:#5aa9ff; --ok:#3fb97a; --bad:#e5596b; }
   * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 "Segoe UI", Arial, sans-serif; }
@@ -11,33 +11,43 @@
   h1 { margin:0 0 4px; font-size:22px; } h1 span { color:var(--accent); } .sub { color:var(--muted); margin-bottom:16px; }
   button, input { border:1px solid var(--line); background:#1a2540; color:var(--text); padding:7px 12px; border-radius:8px; font:inherit; font-size:13px; }
   button { cursor:pointer; } button.go { background:var(--ok); border-color:var(--ok); color:#04150b; font-weight:600; } button.bad { background:var(--bad); border-color:var(--bad); color:#fff; }
-  .grid { display:grid; grid-template-columns: 1.6fr 1fr; gap:16px; } @media (max-width:950px) { .grid { grid-template-columns:1fr; } }
+  .grid { display:grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); gap:16px; } @media (max-width:950px) { .grid { grid-template-columns:1fr; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:16px; }
   h2 { font-size:15px; margin:0 0 10px; }
   video { width:100%; background:#000; border-radius:10px; aspect-ratio:16/10; object-fit:contain; }
   .room { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
   .muted { color:var(--muted); font-size:12px; } .ctx { white-space:pre-wrap; font-size:13px; max-height:260px; overflow:auto; }
-  #chat { height:220px; overflow:auto; background:#0b101c; border-radius:8px; padding:8px; font-size:13px; margin-bottom:8px; }
-  #chat .w { color:#ffd98a; } #chat .e { color:#9fd0ff; }
-  .row { display:flex; gap:6px; } .row input { flex:1; }
+  #chat { height:220px; overflow:auto; background:#f3f4fa; border:1px solid var(--line); border-radius:8px; padding:12px; font-size:13px; margin-bottom:8px; }
+  #chat .w { color:var(--warn); } #chat .e { color:var(--accent); }
+  .row { display:flex; gap:6px; } .row input { flex:1; min-width:0; }
+  .expert-heading { display:flex; justify-content:space-between; align-items:end; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
+  .expert-heading .sub { margin:4px 0 0; }
+  .expert-heading label { display:grid; gap:4px; color:var(--muted); font-weight:600; }
+  .expert-heading input { min-height:40px; max-width:100%; }
+  .expert-ui button.bad { background:#fff1f2 !important; color:var(--bad) !important; }
+  .expert-ui #chat { overflow-wrap:anywhere; }
+  @media(max-width:600px) { .expert-heading label { width:100%; } .expert-ui video { background-size:min(100%, 360px) !important; } }
   #state { font-size:12px; color:var(--muted); margin-top:6px; }
 </style>
 <link rel="stylesheet" href="/theme/vr-theme.css">
 <script src="/theme/vr-shell.js" defer></script>
+<link rel="stylesheet" href="/theme/product-ui.css">
 </head>
-<body>
+<body class="product-ui expert-ui">
 <main>
-  <h1><span>Remote expert</span> console</h1>
-  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
-    <div class="sub" style="margin-bottom:0">A worker wearing the glasses can escalate a problem. You see their view, hear them, read what the AI already told them, and guide them by voice and chat.</div>
-    <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px;">Access token: <input id="token" type="password" placeholder="enter if protected" style="padding:4px 8px; font-size:12px; width:180px;"></label>
-  </div>
+  <header class="expert-heading">
+    <div>
+      <h1>Remote Expert</h1>
+      <p class="sub">Join a worker’s call, see their view, and guide them by voice or chat.</p>
+    </div>
+    <label>Access token <input id="token" type="password" placeholder="Enter if required" autocomplete="off"></label>
+  </header>
   <div class="grid">
     <div>
-      <div class="card"><h2>Worker's view</h2><video id="remote" autoplay playsinline></video><div id="state">Not connected. Pick a call on the right.</div>
+      <div class="card"><h2>Worker's view</h2><video id="remote" autoplay playsinline></video><div id="state" role="status">Not connected. Select a waiting call.</div>
         <div class="row" style="margin-top:8px"><button id="mute">🎙 Mute me</button><button id="hang" class="bad" disabled>End call</button></div></div>
-      <div class="card"><h2>Chat <span class="muted">(messages appear in the worker's glasses)</span></h2><div id="chat"></div>
-        <div class="row"><input id="msg" placeholder="Type a tip, e.g. 'Check the strainer S-1 first'"><button id="send">Send</button></div></div>
+      <div class="card"><h2>Chat <span class="muted">(messages appear in the worker's glasses)</span></h2><div id="chat" role="log" aria-label="Messages"></div>
+        <div class="row"><input id="msg" aria-label="Chat message" placeholder="Type a tip, e.g. 'Check the strainer S-1 first'"><button id="send">Send</button></div></div>
     </div>
     <div>
       <div class="card"><h2>Waiting calls</h2><div id="rooms"><div class="muted">No calls yet.</div></div></div>
