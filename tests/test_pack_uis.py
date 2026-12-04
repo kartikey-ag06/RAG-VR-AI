@@ -106,7 +106,10 @@ def test_product_workspace_entry_points_and_assets_are_served():
         assert media_type in response.headers["content-type"], path
 
     assert 'href="/cold-chain"' in client.get("/workspace").text
-    assert "/product-library" in client.get("/theme/vr-shell.js").text
+    assert 'href="/procops"' in client.get("/workspace").text
+    shell = client.get("/theme/vr-shell.js").text
+    assert "/product-library" in shell
+    assert "'/procops'" not in shell
 
 
 def test_product_consoles_and_library_use_shared_top_navigation():

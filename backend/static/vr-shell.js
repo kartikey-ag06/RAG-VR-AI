@@ -7,7 +7,6 @@
     ['/workspace', '🗂', 'Workspaces'],
     [documentsPath, '📄', 'Documents'],
     ['/upload', '↑', 'Upload'],
-    ['/procops', '📈', 'Field Ops'],
     ['/expert', '🎧', 'Expert'],
     ['/admin', '⚙', 'Admin'],
   ];
