@@ -153,11 +153,22 @@ details summary{cursor:pointer;font-weight:600}details .row{margin-top:.7rem}
 <script type="module" src="/safety-simulator/app.js"></script>
 <link rel="stylesheet" href="/theme/product-ui.css">
 </head>
-<body class="product-ui"><nav class="product-nav" aria-label="Platform"><a href="/workspace"><strong>RAG-VR-AI</strong></a><a href="/workspace">Workspaces</a><a href="/product-library">Documents</a><a href="/admin">Admin Centre</a></nav>
+<body class="product-ui workflow-ui workflow-safety">
+<aside class="workflow-rail">
+  <a class="workflow-brand" href="/workspace">RAG-VR-AI</a>
+  <nav aria-label="Workspace navigation">
+    <a href="/workspace" class="workflow-current">Workspaces</a>
+    <a href="/product-library">SOPs &amp; documents</a>
+    <a href="/upload">Knowledge sources</a>
+    <a href="/workspace#work-title">Tasks</a>
+    <a href="/safety-simulator">VR training</a>
+    <a href="/admin">Admin Centre</a>
+  </nav>
+</aside>
 <main>
   <div class="top">
     <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#1d2b33" stroke-width="2.4" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></svg></div>
-    <div><h1>Safety Simulator</h1><p class="muted" id="identity">Practise real procedures in a virtual room</p></div>
+    <div><h1>VR Safety Simulator</h1><p class="muted" id="identity">Practise real procedures in a virtual room</p></div>
     <div class="who" id="who" hidden><b id="who-name"></b><button id="sign-out" class="quiet">Sign out</button></div>
   </div>
   <p id="message" role="status" aria-live="polite"></p>

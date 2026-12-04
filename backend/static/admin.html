@@ -65,28 +65,14 @@
 <script src="/theme/vr-shell.js" defer></script>
 <link rel="stylesheet" href="/theme/product-ui.css">
 </head>
-<body class="product-ui">
+<body class="product-ui admin-ui">
 <main>
   <h1>Admin Centre</h1>
   <div class="sub">Storage, users and document permissions, packs and settings per organisation, connectors, and the MCP endpoint.</div>
-  <nav class="admin-index" aria-label="Admin sections"><a href="#organisations">Organisations</a><a href="#entitlements">Use cases &amp; AI</a><a href="#member-access">Access &amp; documents</a><a href="#platform-settings">Settings</a><a href="#platform-audit">Events</a></nav>
-  <div class="card"><h2>Admin token</h2>
+  <div class="admin-layout"><nav class="admin-index" aria-label="Admin sections"><a href="#organisations">Organisations</a><a href="#entitlements">Use cases &amp; AI</a><a href="#member-access">Access &amp; documents</a><a href="#platform-settings">Settings</a><a href="#platform-audit">Events</a></nav>
+  <div class="admin-content"><div class="card"><h2>Admin token</h2>
     <div class="row"><input id="tok" type="password" placeholder="ADMIN_TOKEN or an admin user's token (not needed on this computer before users exist)" style="flex:1"><button id="save">Use</button></div>
     <div id="status" class="muted" style="margin-top:8px">Loading...</div></div>
-
-  <div class="card"><h2>Users & document permissions (RBAC)</h2>
-    <div class="muted">Off while there are no users: everyone sees every document. After the first user exists, a document tagged with groups on the
-      <a href="/upload" style="color:var(--accent)">upload page</a> is visible only to users in those groups (admins see all). Create an <b>admin</b> first.</div>
-    <div class="row" style="margin-top:8px"><input id="uname" placeholder="Name"><input id="ugroups" placeholder="Groups (comma separated)"><select id="urole"><option value="user">user</option><option value="admin">admin</option></select><button class="go" id="uadd">Create user</button></div>
-    <div class="tokenbox" id="newtok"></div>
-    <div id="users" style="margin-top:8px"></div></div>
-
-  <div class="card"><h2>Connectors</h2>
-    <div class="muted">Send reports to a webhook / email / Jira / ServiceNow, or keep a folder (e.g. a synced SharePoint or Google Drive folder) indexed automatically.</div>
-    <div id="conns" style="margin-top:8px"></div>
-    <div class="row" style="margin-top:12px"><select id="ctype"></select><input id="cname" placeholder="Name"></div>
-    <div class="form" id="cform"></div>
-    <div class="row" style="margin-top:8px"><button class="go" id="cadd">Save connector</button><span id="cmsg" class="muted"></span></div></div>
 
   <div class="card" id="organisations"><div class="section-kicker">Platform control plane</div><h2>Organisations</h2>
     <div class="tenant-toolbar"><label>Selected organisation<select id="tenant" disabled aria-describedby="tenant-status"><option value="">Loading organisations…</option></select></label>
@@ -102,7 +88,23 @@
   <div class="card" id="entitlements"><div class="section-kicker">Organisation entitlements</div><h2>Use cases &amp; AI capabilities</h2>
     <div class="muted">Turn products on for this organisation, control its AI features and model preferences, or remove the product assignment. Removing access revokes product keys and member assignments; operational records remain available for audit.</div>
     <div id="pack-overview" class="pack-summary" style="margin-top:10px"></div>
-    <div id="packs"></div></div>
+    <label class="pack-search">Search use cases <input id="pack-search" type="search" placeholder="Search by name"></label>
+    <p id="pack-search-empty" class="muted" role="status" hidden>No use cases match your search.</p>
+    <div class="pack-columns" aria-hidden="true"><span>Use case</span><span>Access</span><span>AI model</span><span>Storage</span><span>Settings</span></div><div id="packs"></div></div>
+
+  <div class="card"><h2>Users & document permissions (RBAC)</h2>
+    <div class="muted">Off while there are no users: everyone sees every document. After the first user exists, a document tagged with groups on the
+      <a href="/upload" style="color:var(--accent)">upload page</a> is visible only to users in those groups (admins see all). Create an <b>admin</b> first.</div>
+    <div class="row" style="margin-top:8px"><input id="uname" placeholder="Name"><input id="ugroups" placeholder="Groups (comma separated)"><select id="urole"><option value="user">user</option><option value="admin">admin</option></select><button class="go" id="uadd">Create user</button></div>
+    <div class="tokenbox" id="newtok"></div>
+    <div id="users" style="margin-top:8px"></div></div>
+
+  <div class="card"><h2>Connectors</h2>
+    <div class="muted">Send reports to a webhook / email / Jira / ServiceNow, or keep a folder (e.g. a synced SharePoint or Google Drive folder) indexed automatically.</div>
+    <div id="conns" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:12px"><select id="ctype"></select><input id="cname" placeholder="Name"></div>
+    <div class="form" id="cform"></div>
+    <div class="row" style="margin-top:8px"><button class="go" id="cadd">Save connector</button><span id="cmsg" class="muted"></span></div></div>
 
   <div class="card" id="qsr-admin" hidden><h2>QSR opening audit pilot</h2>
     <p class="muted">Enable QSR Franchise Opening Auditor for the organisation above. Create one store-manager key per manager (HQ links each to a store), and HQ keys for operations and standards.</p>
@@ -182,6 +184,7 @@
 <label>Owner product <input id="org-owner"></label>
 <label>Share with products (comma separated) <input id="org-shared"></label></div>
 <button id="org-share">Save document access</button><pre id="org-result" role="status"></pre></section>
+</div></div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -248,13 +251,10 @@ function renderUseCases(packs, values, schema) {
     const chatModel = effective(m.id, 'ai.chat_model') || '';
     const visionModel = effective(m.id, 'ai.vision_model') || '';
     return `<article class="pack-card" data-pack-card="${esc(m.id)}">
-      <div class="pack-head"><div><div class="pack-title">${esc(m.name)}</div><div class="pack-id">${esc(m.id)} · ${esc(m.version || 'built-in')}</div></div>
-        <label class="pack-switch"><input type="checkbox" data-pack="${esc(m.id)}" ${m.enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${m.enabled ? 'Enabled' : 'Off'}</label></div>
-      <div class="pack-description muted">${esc(m.description || 'Organisation-specific product access and settings.')}</div>
-      <div class="pack-state">${badge(m.state)}${m.enabled ? ' · available to this organisation' : ' · hidden for this organisation'}</div>
-      ${m.error ? `<div class="bad" style="margin-top:8px">${esc(m.error)}</div>` : ''}
-      ${m.last_error ? `<div class="warn" style="margin-top:8px">Listener issue: ${esc(m.last_error.error)}</div>` : ''}
-      <button type="button" data-edit-pack aria-label="Configure AI for ${esc(m.name)}">Configure AI</button><dialog class="pack-settings" aria-label="AI settings for ${esc(m.name)}"><header><h3>${esc(m.name)}</h3><button type="button" data-close-pack>Close</button></header><p class="muted">Organisation: ${esc(T())}</p><div class="ai-title">AI capabilities</div><div class="ai-toggles">${aiControls}</div>
+      <div class="pack-head"><div class="pack-title">${esc(m.name)}</div><div class="pack-id">${esc(m.id)} · ${esc(m.version || 'built-in')}</div></div>
+        <label class="pack-switch"><input type="checkbox" data-pack="${esc(m.id)}" ${m.enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${m.enabled ? 'Enabled' : 'Off'}</label>
+      <div class="pack-value">${esc(chatModel || 'Automatic')}</div><div class="pack-value">${effective(m.id, 'storage.evidence_enabled') !== false ? 'Allowed' : 'Off'}</div>
+      <button type="button" data-edit-pack aria-label="Configure AI for ${esc(m.name)}">Edit</button><dialog class="pack-settings" aria-label="AI settings for ${esc(m.name)}"><header><h3>${esc(m.name)}</h3><button type="button" data-close-pack>Close</button></header><p class="muted">Organisation: ${esc(T())}</p><div class="ai-title">AI capabilities</div><div class="ai-toggles">${aiControls}</div>
       <div class="pack-model-settings">
         <label class="pack-field">AI provider<select data-ai-model="ai.provider" ${disabled ? 'disabled' : ''}>
           ${[['','Inherited / automatic'],['groq','Groq'],['grok','xAI Grok'],['bedrock','Amazon Bedrock'],['foundry','Azure AI Foundry']].map(([v,l]) => `<option value="${v}" ${provider === v ? 'selected' : ''}>${l}</option>`).join('')}
@@ -266,11 +266,27 @@ function renderUseCases(packs, values, schema) {
       <label class="ai-toggle"><input type="checkbox" data-ai-setting="storage.evidence_enabled" ${effective(m.id, 'storage.evidence_enabled') !== false ? 'checked' : ''} ${disabled ? 'disabled' : ''}>Allow inspection evidence storage</label>
       <p><a href="#member-access" data-open-access>Manage organisation member access</a></p>
       <div class="pack-actions"><button data-pack-config-save="${esc(m.id)}" ${disabled ? 'disabled' : ''}>Save changes</button></div><p role="status" data-pack-message></p></dialog>
+      <details class="pack-details"><summary>Details</summary>
+      <div class="pack-description muted">${esc(m.description || 'Organisation-specific product access and settings.')}</div>
+      <div class="pack-state">${badge(m.state)}${m.enabled ? ' · available to this organisation' : ' · hidden for this organisation'}</div>
+      ${m.error ? `<div class="bad" style="margin-top:8px">${esc(m.error)}</div>` : ''}
+      ${m.last_error ? `<div class="warn" style="margin-top:8px">Listener issue: ${esc(m.last_error.error)}</div>` : ''}
       <div class="pack-actions"><button class="danger" data-remove-pack="${esc(m.id)}" data-pack-name="${esc(m.name)}">Remove from organisation</button></div>
-      <div class="muted" style="margin-top:8px">AI model fields can be left blank to inherit the organisation or server default.</div>
+      <div class="muted" style="margin-top:8px">AI model fields can be left blank to inherit the organisation or server default.</div></details>
     </article>`;
   }).join('') : '<div class="muted">No use cases are available on this server.</div>';
+  filterPacks();
 }
+function filterPacks() {
+  const query = $('pack-search').value.trim().toLowerCase();
+  const cards = [...$('packs').querySelectorAll('[data-pack-card]')];
+  for (const card of cards) {
+    const title = card.querySelector('.pack-title').textContent.toLowerCase();
+    card.hidden = !title.includes(query) && !card.dataset.packCard.includes(query);
+  }
+  $('pack-search-empty').hidden = !query || cards.some(card => !card.hidden);
+}
+$('pack-search').addEventListener('input', filterPacks);
 let coreRequest = 0;
 async function core() {
   const request = ++coreRequest;

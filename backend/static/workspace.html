@@ -31,21 +31,37 @@
 <link rel="stylesheet" href="/theme/product-ui.css">
 <script src="/theme/work-queue.js" defer></script>
 </head>
-<body class="product-ui">
+<body class="product-ui workspace-ui">
 <main>
-  <header>
-    <div><h1>Workspaces</h1><div class="sub">Pins, work sessions, meetings, your calendar, reminders, notes and scripts. Refreshes every 20 seconds and when you come back to the tab.</div></div>
-    
+  <header class="workspace-heading">
+    <div><h1>Workspaces</h1><p class="sub">Frontline operations, training and knowledge.</p></div>
   </header>
-  <section class="workspace-directory" aria-labelledby="products-title"><h2 id="products-title">Use cases</h2><ul class="workspace-cards"><li><a href="/cold-chain/capture"><strong>Cold-Chain Receiving</strong><span>Capture labels and verify receiving evidence.</span></a></li><li><a href="/qsr-opening"><strong>QSR Opening</strong><span>Complete opening checks and review store results.</span></a></li><li><a href="/warehouse"><strong>Warehouse QC</strong><span>Review lot holds and quality exceptions.</span></a></li><li><a href="/healthcare"><strong>Healthcare SOP</strong><span>Find cited procedures and review checklists.</span></a></li><li><a href="/procops"><strong>Industrial Field Ops</strong><span>Review field feedback and SOP revisions.</span></a></li><li><a href="/safety-simulator"><strong>VR Safety Simulator</strong><span>Open training assignments and scorecards.</span></a></li></ul></section>
-  <section class="card" aria-labelledby="work-title">
-    <h2 id="work-title">My work queue</h2>
+  <section class="workspace-directory" aria-label="Use cases">
+    <ul class="workspace-cards">
+      <li><a href="/cold-chain/capture"><span class="workspace-icon cold" aria-hidden="true">&#10052;</span><strong>Cold-Chain Receiving</strong><span class="workspace-arrow" aria-hidden="true">&#8594;</span><p>Capture labels, check temperature and verify receiving evidence.</p></a></li>
+      <li><a href="/qsr-opening"><span class="workspace-icon qsr" aria-hidden="true">&#9749;</span><strong>QSR Opening</strong><span class="workspace-arrow" aria-hidden="true">&#8594;</span><p>Complete opening checks and review store readiness.</p></a></li>
+      <li><a href="/warehouse"><span class="workspace-icon warehouse" aria-hidden="true">&#9635;</span><strong>Warehouse QC</strong><span class="workspace-arrow" aria-hidden="true">&#8594;</span><p>Review lot holds, inspect evidence and resolve quality exceptions.</p></a></li>
+      <li><a href="/healthcare"><span class="workspace-icon healthcare" aria-hidden="true">&#10010;</span><strong>Healthcare SOP</strong><span class="workspace-arrow" aria-hidden="true">&#8594;</span><p>Find cited procedures and review checklists.</p></a></li>
+      <li><a href="/procops"><span class="workspace-icon field" aria-hidden="true">&#9874;</span><strong>Industrial Field Ops</strong><span class="workspace-arrow" aria-hidden="true">&#8594;</span><p>Review field feedback and compare SOP revisions.</p></a></li>
+      <li><a href="/safety-simulator"><span class="workspace-icon vr" aria-hidden="true">&#9678;</span><strong>VR Safety Simulator</strong><span class="workspace-arrow" aria-hidden="true">&#8594;</span><p>Open training assignments and review scorecards.</p></a></li>
+    </ul>
+  </section>
+  <section class="workspace-queue" aria-labelledby="work-title">
+    <div class="queue-heading">
+      <div><h2 id="work-title">My work queue</h2><p class="sub">Your assigned tasks across workspaces.</p></div>
+      <label>Show assignments <select id="work-filter" disabled><option value="all">All</option><option value="due">Due soon</option><option value="overdue">Overdue</option></select></label>
+    </div>
     <form id="work-sign-in" class="row">
       <label>Member access token <input name="credential" type="password" required autocomplete="off"></label>
       <button class="primary">Load my assignments</button>
     </form>
-    <label>Show assignments <select id="work-filter" disabled><option value="all">All</option><option value="due">Due soon</option><option value="overdue">Overdue</option></select></label>
-    <p id="work-status" role="status"></p><ul id="work-list" class="work-list"></ul>
+    <p id="work-status" role="status"></p>
+    <div class="queue-table" tabindex="0" role="region" aria-label="Assigned tasks">
+      <table aria-labelledby="work-title">
+        <thead><tr><th scope="col">Task</th><th scope="col">Workspace</th><th scope="col">Priority</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+        <tbody id="work-list"></tbody>
+      </table>
+    </div>
   </section>
   <h2>My workspace activity</h2><p id="workspace-status" role="status"></p>
   <div class="grid">

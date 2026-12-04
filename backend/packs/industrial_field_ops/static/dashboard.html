@@ -79,11 +79,22 @@
 <script src="/theme/vr-shell.js" defer></script>
 <link rel="stylesheet" href="/theme/product-ui.css">
 </head>
-<body class="product-ui industrial-ui">
+<body class="product-ui industrial-ui workflow-ui workflow-industrial">
+<aside class="workflow-rail">
+  <a class="workflow-brand" href="/workspace">RAG-VR-AI</a>
+  <nav aria-label="Workspace navigation">
+    <a href="/workspace" class="workflow-current">Workspaces</a>
+    <a href="/product-library">SOPs &amp; documents</a>
+    <a href="/upload">Knowledge sources</a>
+    <a href="/workspace#work-title">Tasks</a>
+    <a href="/safety-simulator">VR training</a>
+    <a href="/admin">Admin Centre</a>
+  </nav>
+</aside>
 <main>
   <header>
     <div>
-      <h1><span>ProcOps</span> · DevOps for physical work</h1>
+      <h1>Industrial Field Ops</h1>
       <div class="sub">Every job done is a test run of the manual. A worker's question is a bug report for the page.</div>
     </div>
     <div>
@@ -254,7 +265,7 @@ async function makeDraft() {
 function showDraft() {
   const x = draft;
   $('draft').innerHTML = `
-    <h2 style="margin-bottom:6px">Proposed change → v${esc(x.next_version)} <small>review, edit, then approve</small></h2>
+    <h2 style="margin-bottom:6px">SOP revision → v${esc(x.next_version)} <small>review, edit, then approve</small></h2>
     <div class="issue"><b>Issue found:</b> ${esc(x.issue)}</div>
     <div class="small muted">Evidence: ${x.evidence.length} worker question${x.evidence.length === 1 ? '' : 's'} · Changes: ${esc(x.change_summary.join('; '))}</div>
     <div class="checks">${x.checks.map((c) => `<span class="${c.pass ? 'pass' : 'fail'}">${c.pass ? '✔' : '✖'} ${esc(c.check)}${c.note ? ` <span class="muted">- ${esc(c.note)}</span>` : ''}</span>`).join('')}

@@ -34,11 +34,9 @@
     });
     if (!visible.length && rows.length) status.textContent = 'No assignments match this filter.';
     for (const row of visible) {
-      const item = document.createElement('li');
+      const item = document.createElement('tr');
       const title = document.createElement('strong');
       title.textContent = row.title;
-      const meta = document.createElement('span');
-      meta.textContent = [row.done ? 'Done' : 'Open', (row.priority || 'normal') + ' priority', row.due ? new Date(row.due).toLocaleString() : 'No due date'].join(' · ');
       const product = paths[row.product];
       const link = document.createElement('a');
       if (product) { link.href = product[0]; link.textContent = product[1]; }
@@ -58,9 +56,16 @@
           if (turn === generation) { button.disabled = false; status.textContent = error.message; }
         }
       });
-      item.append(title);
-      if (product) item.append(link);
-      item.append(meta, button);
+      const state = document.createElement('span');
+      state.className = row.done ? 'queue-pill is-done' : 'queue-pill';
+      state.textContent = row.done ? 'Done' : 'Open';
+      const priority = document.createElement('span');
+      priority.className = row.priority === 'high' ? 'queue-pill is-high' : 'queue-pill';
+      priority.textContent = row.priority || 'normal';
+      for (const value of [title, product ? link : row.product, priority,
+        row.due ? new Date(row.due).toLocaleString() : 'No due date', state, button]) {
+        item.insertCell().append(value);
+      }
       list.append(item);
     }
   }

@@ -509,7 +509,10 @@ async function walk(item) {
   const tools = h("div", "tools");
   finder.append(video, word, tools);
   const sheet = h("div", "ticketsheet");
-  box.append(steps, finder, sheet);
+  const checklist = h("section", "opening-checklist", t("h2", "Opening checklist"));
+  const count = t("p", "", "muted");
+  checklist.append(count, steps);
+  box.append(checklist, finder, sheet);
 
   async function camera() {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot use the camera. Open the page in Chrome or Safari over https.");
@@ -523,11 +526,14 @@ async function walk(item) {
   }
 
   function drawSteps() {
+    const checked = stations.filter(s => item.observations[s.id]?.length).length;
+    count.textContent = `${checked} / ${stations.length} checked`;
     steps.replaceChildren(...stations.map((s, i) => {
       const atts = item.observations[s.id] || [];
       const last = atts[atts.length - 1];
       const b = t("button", String(i + 1), pending.has(s.id) ? "queued" : !last ? "" : last.result === "passed" ? "done" : "fail");
       const status = pending.has(s.id) ? "Photo queued" : !last ? "Needs a photo" : last.result === "passed" ? "Passed" : "Needs correction";
+      b.replaceChildren(t("span", s.name), t("span", status, "station-state"));
       b.title = s.name + " · " + status;
       b.setAttribute("aria-label", b.title);
       b.type = "button";

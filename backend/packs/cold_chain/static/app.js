@@ -1190,7 +1190,30 @@ function review(order, pallet) {
     queue.append(item);
   }
   work.append(queue, detail);
-  detail.append(palletCard(order, pallet, false));
+  const card = palletCard(order, pallet, false);
+  const inspection = pallet.inspection;
+  if (inspection) {
+    const rule = order.rules[pallet.sku];
+    const comparison = element("div", undefined, "qa-comparison");
+    function values(title, entries) {
+      const section = element("section");
+      const list = element("dl");
+      for (const [key, value] of entries) {
+        list.append(element("dt", key), element("dd", value ?? "Unverified"));
+      }
+      section.append(element("h4", title), list);
+      return section;
+    }
+    comparison.append(
+      values("Expected from order", [["SKU", pallet.sku], ["Lot", pallet.expected_lot],
+        ["Temperature", rule.min_c + " to " + rule.max_c + " °C"]]),
+      values("Observed during inspection", [["Lot", inspection.lot], ["Expiry", inspection.expires_on],
+        ["Temperature", inspection.temperature_c == null ? null : inspection.temperature_c + " °C"],
+        ["Indicator", inspection.indicator]]),
+    );
+    card.append(comparison);
+  }
+  detail.append(card);
   const path = palletPath(order, pallet) + "/review";
   const previous = pendingReview?.path === path ? pendingReview.body : {};
   const section = panel("QA disposition for " + pallet.id, "Use the approved SOP to decide whether the held pallet can be released.");
