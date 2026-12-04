@@ -649,7 +649,7 @@ function attachAuditLog(initial, section, pallets) {
   stopAuditRefresh = () => clearInterval(timer);
 }
 
-function palletCard(order, pallet, allowActions = true) {
+function palletCard(order, pallet, allowActions = true, separateEvidence = false) {
   const card = element("article", undefined, "stack");
   const summary = element("div", undefined, "summary");
   summary.append(element("h3", pallet.id + " · " + pallet.sku, "wrap"), status(pallet.status));
@@ -678,7 +678,7 @@ function palletCard(order, pallet, allowActions = true) {
       for (const reason of inspection.hold_reasons) reasons.append(element("li", reason));
       card.append(reasons);
     }
-    evidencePreview(order, inspection.evidence, card, "Photo evidence for " + pallet.id, "View evidence");
+    if (!separateEvidence) evidencePreview(order, inspection.evidence, card, "Photo evidence for " + pallet.id, "View evidence");
   }
   if (pallet.disposition) {
     card.append(element("p", "QA decision by " + pallet.disposition.by.name + " · " + pallet.disposition.reason, "wrap"));
@@ -1190,7 +1190,7 @@ function review(order, pallet) {
     queue.append(item);
   }
   work.append(queue, detail);
-  const card = palletCard(order, pallet, false);
+  const card = palletCard(order, pallet, false, true);
   const inspection = pallet.inspection;
   if (inspection) {
     const rule = order.rules[pallet.sku];
@@ -1211,7 +1211,16 @@ function review(order, pallet) {
         ["Temperature", inspection.temperature_c == null ? null : inspection.temperature_c + " °C"],
         ["Indicator", inspection.indicator]]),
     );
-    card.append(comparison);
+    const evidence = element("section", undefined, "qa-evidence");
+    evidence.append(element("h4", "Inspection evidence"));
+    if (inspection.evidence) {
+      evidencePreview(order, inspection.evidence, evidence, "Photo evidence for " + pallet.id, "View inspection photo");
+    } else {
+      evidence.append(element("p", "No inspection photo was recorded.", "muted"));
+    }
+    const details = element("div", undefined, "qa-evidence-grid");
+    details.append(evidence, comparison);
+    card.insertBefore(details, card.children[1]);
   }
   detail.append(card);
   const path = palletPath(order, pallet) + "/review";

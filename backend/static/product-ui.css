@@ -186,3 +186,12 @@ body.product-ui {
   .workflow-safety .result .tag { grid-column:2; grid-row:1; }
   .workflow-safety .result .stack { grid-column:1; grid-row:1; }
 }
+.workflow-cold .qa-evidence-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr)); gap:12px; }
+.workflow-cold .qa-evidence { border:1px solid var(--line); border-radius:8px; padding:10px; }
+.workflow-cold .qa-evidence h4 { margin:0 0 8px; }
+.workflow-cold .qa-evidence .evidence { width:100%; max-height:420px; object-fit:contain; }
+.workflow-cold .qa-evidence-grid .qa-comparison { grid-template-columns:minmax(0,1fr); }
+.workflow-healthcare .clinical-steps { padding-inline-start:26px; margin:0 0 12px; }
+.workflow-healthcare .clinical-steps li { padding:7px 4px; border-bottom:1px solid var(--line); }
+.workflow-warehouse #lots-box .badge.bad { color:#6d4700; background:#ffebc4; border-color:#e8ce90; }
+.workflow-industrial #draft .issue { color:#503b11; background:#fff3d9; border-color:#e0c48c; }

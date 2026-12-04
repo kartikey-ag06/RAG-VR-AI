@@ -274,7 +274,21 @@ document.getElementById('gen-checklist').onclick = async () => {
       body: JSON.stringify({ topic }),
     });
     out.className = 'answer';
-    out.textContent = res.checklist || '(empty checklist)';
+    const checklist = res.checklist || '(empty checklist)';
+    const lines = checklist.split(/\r?\n/).filter(line => line.trim());
+    if (lines.length && lines.every(line => /^\s*\d+[.)]\s+/.test(line))) {
+      const steps = document.createElement('ol');
+      steps.className = 'clinical-steps';
+      for (const line of lines) {
+        const step = document.createElement('li');
+        step.value = Number(line.trim().match(/^\d+/)[0]);
+        step.textContent = line.replace(/^\s*\d+[.)]\s+/, '');
+        steps.append(step);
+      }
+      out.replaceChildren(steps);
+    } else {
+      out.textContent = checklist;
+    }
     if (!res.citations?.length) {
       out.append(document.createElement('br'), 'No source pages found. Sign-off is unavailable.');
       return;
