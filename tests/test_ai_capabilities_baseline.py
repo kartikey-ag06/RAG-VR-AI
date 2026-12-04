@@ -152,6 +152,8 @@ def test_vision_rejects_non_groq_provider(monkeypatch):
 def test_capability_flags_reflect_provider(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_cap_test")
     _with_models(monkeypatch, ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct"])
+    # Health reads the capability snapshot without blocking on provider discovery.
+    assert client.get("/api/vision/status").json()["available"] is True
     h_groq = client.get("/api/v1/health").json()
     s_groq = client.get("/api/grok/status").json()
     assert h_groq["photo"] is True

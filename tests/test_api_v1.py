@@ -2,6 +2,8 @@
 
 Groq is faked, so these run without an API key or internet:  python -m pytest -q tests/test_api_v1.py
 """
+from contextvars import ContextVar
+
 import json
 import sys
 from io import BytesIO
@@ -100,14 +102,19 @@ def test_health_does_not_refresh_expired_configuration(monkeypatch):
     config = backend.AI.config
     monkeypatch.setattr(config, "_cache", (0, {}))
     original = config.kv.kv_list
+    checking_request = ContextVar("checking_health_request", default=False)
 
     def unrelated_reads_only(kind):
-        if kind == "config":
+        if kind == "config" and checking_request.get():
             pytest.fail("Health attempted a blocking configuration refresh")
         return original(kind)
 
     monkeypatch.setattr(config.kv, "kv_list", unrelated_reads_only)
-    assert client.get("/api/v1/health").status_code == 200
+    marker = checking_request.set(True)
+    try:
+        assert client.get("/api/v1/health").status_code == 200
+    finally:
+        checking_request.reset(marker)
 
 
 def test_health_and_documents():

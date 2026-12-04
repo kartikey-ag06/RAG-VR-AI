@@ -3,7 +3,7 @@
   const list = document.getElementById('work-list');
   const status = document.getElementById('work-status');
   const paths = {
-    cold_chain: ['/cold-chain/capture','Cold-Chain Receiving'],
+    cold_chain: ['/cold-chain','Cold-Chain Receiving'],
     qsr_opening: ['/qsr-opening','QSR Opening'],
     warehouse_qc: ['/warehouse','Warehouse QC'],
     healthcare_sop: ['/healthcare','Healthcare SOP'],

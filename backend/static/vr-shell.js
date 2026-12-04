@@ -4,6 +4,10 @@
     ['/upload', '📄', 'Documents'], ['/workspace', '🗂', 'Workspace'], ['/procops', '📈', 'ProcOps'],
     ['/expert', '🎧', 'Expert'], ['/admin', '⚙', 'Admin'],
   ];
+  if (document.body.classList.contains('product-ui')) {
+    PAGES.splice(0, 2, ['/workspace', '🗂', 'Workspaces'], ['/product-library', '📄', 'Documents'],
+      ['/upload', '↑', 'Upload']);
+  }
   const here = location.pathname.replace(/\/$/, '') || '/';
   const logo = '<svg width="30" height="18" viewBox="0 0 60 36" fill="none"><defs><linearGradient id="vrg" x1="0" x2="1">' +
     '<stop offset="0" stop-color="#4fb3ff"/><stop offset="1" stop-color="#8b6cff"/></linearGradient></defs>' +

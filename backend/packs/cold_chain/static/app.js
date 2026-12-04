@@ -1278,18 +1278,19 @@ $("sign-in").addEventListener("submit", async (event) => {
       if (!error.network || !workspace?.order || !workspace.session?.scopes.includes("cold_chain:receive")) throw error;
       session = { ...workspace.session, scopes: ["cold_chain:receive"] };
     }
+    const views = [["receive", "Receiving"], ["review", "QA quarantine"], ["publish", "SKU rules"]];
+    if (workspacePage === "admin") views.push(views.shift());
+    const choices = views.filter(([scope]) => session.scopes.includes("cold_chain:" + scope));
+    if (!choices.length) throw new Error("This key has no receiving, QA review, or SKU rule access.");
+
     sopAuthoring = session.sop_authoring;
     voiceFallback = session.voice_fallback;
     $("identity").textContent = session.actor.name;
     $("key").value = "";
     $("sign-in").hidden = true;
     $("sign-out").hidden = false;
+    $("views").replaceChildren(...choices.map(([scope, label]) => button(label, () => open(scope))));
     $("views").hidden = false;
-    const views = [["receive", "Receiving"], ["review", "QA quarantine"], ["publish", "SKU rules"]];
-    if (workspacePage === "admin") views.push(views.shift());
-    const choices = views
-      .filter(([scope]) => session.scopes.includes("cold_chain:" + scope));
-    for (const [scope, label] of choices) $("views").append(button(label, () => open(scope)));
     say("");
     await open(choices[0][0]);
     queueStatus();

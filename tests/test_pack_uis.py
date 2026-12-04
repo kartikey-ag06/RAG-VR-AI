@@ -79,3 +79,30 @@ def test_cold_chain_phone_and_qa_share_the_companion_capable_shell():
     worker = client.get("/cold-chain/sw.js")
     assert worker.headers["Service-Worker-Allowed"] == "/cold-chain"
     assert "/cold-chain/capture" in worker.text
+
+
+def test_product_workspace_entry_points_and_assets_are_served():
+    for path in (
+        "/workspace", "/admin", "/product-library", "/cold-chain",
+        "/cold-chain/admin", "/cold-chain/capture", "/qsr-opening",
+        "/warehouse", "/healthcare", "/procops", "/safety-simulator",
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["content-type"].startswith("text/html"), path
+        assert "/theme/product-ui.css" in response.text, path
+
+    for path, media_type in (
+        ("/theme/product-ui.css", "text/css"),
+        ("/theme/vr-shell.js", "javascript"),
+        ("/theme/work-queue.js", "javascript"),
+        ("/cold-chain/app.js", "javascript"),
+        ("/qsr-opening/app.js", "javascript"),
+        ("/safety-simulator/app.js", "javascript"),
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert media_type in response.headers["content-type"], path
+
+    assert 'href="/cold-chain"' in client.get("/workspace").text
+    assert "/product-library" in client.get("/theme/vr-shell.js").text
