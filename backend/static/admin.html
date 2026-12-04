@@ -472,9 +472,19 @@ document.addEventListener('change', async (e) => {
   }
   const t = e.target.closest('[data-pack]');
   if (!t) return;
-  const [ok, r] = await api(`/api/core/tenants/${encodeURIComponent(T())}/packs/${t.dataset.pack}`, { method: 'PUT', body: JSON.stringify({ enabled: t.checked }) });
-  if (!ok) alert(r.error || 'failed');
-  core();
+  const organisation = T();
+  const packs = $('packs');
+  packs.inert = true;
+  packs.setAttribute('aria-busy', 'true');
+  try {
+    const [ok, r] = await api(`/api/core/tenants/${encodeURIComponent(organisation)}/packs/${t.dataset.pack}`, { method: 'PUT', body: JSON.stringify({ enabled: t.checked }) });
+    if (T() !== organisation) return;
+    if (!ok) alert(r.error || 'Could not update product access.');
+    await core();
+  } finally {
+    packs.inert = false;
+    packs.removeAttribute('aria-busy');
+  }
 });
 document.addEventListener('close', e => {
   if (!e.target.matches('.pack-settings')) return;

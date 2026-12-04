@@ -92,9 +92,20 @@ async function listRooms() {
 }
 
 async function join(id) {
+  let info;
+  try {
+    const response = await fetch('/api/expert/' + encodeURIComponent(id), {headers: hdr()});
+    if (response.status === 401 || response.status === 403) throw new Error('Enter a valid access token to join this call.');
+    if (response.status === 404) throw new Error('This call is no longer available. Select a waiting call.');
+    if (!response.ok) throw new Error('Could not open this call. Try again.');
+    info = await response.json();
+  } catch (error) {
+    $('state').textContent = error.message;
+    return;
+  }
   if (pc) hangup(false);
   room = id; since = 0; $('chat').innerHTML = '';
-  const info = await (await fetch('/api/expert/' + id, { headers: hdr() })).json(); showCtx(info.context);
+  showCtx(info.context);
   pc = new RTCPeerConnection({ iceServers: ICE.iceServers, iceTransportPolicy: ICE.iceTransportPolicy });
   try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); mic.getTracks().forEach((t) => pc.addTrack(t, mic)); }
   catch { $('state').textContent = 'Microphone blocked - the worker will not hear you (chat still works).'; }

@@ -67,14 +67,14 @@
     <label>Visible to groups <input id="groups" placeholder="empty = everyone (e.g. maintenance)"></label>
     <label>Admin token <input id="token" type="password" placeholder="only if this server is protected"></label>
   </div>
-  <div id="drop" tabindex="0">
-    <strong>Drag &amp; drop files here</strong> or click to choose
+  <div id="drop">
+    <strong>Drag &amp; drop files here</strong> or <button id="choose-files" type="button">choose files</button>
     <div class="hint">PDF, Word (.docx) or text (.txt) · up to 50 MB each · several at once</div>
     <input id="picker" type="file" accept=".pdf,.docx,.txt" multiple hidden>
   </div>
   <div id="queue"></div>
 
-  <h2>Documents <small id="summary">loading…</small></h2>
+  <h2>Documents <small id="summary" role="status">loading…</small></h2>
   <table>
     <thead><tr><th>Name</th><th>Type</th><th style="text-align:right">Pages</th><th style="text-align:right">Size</th><th>Status</th><th></th></tr></thead>
     <tbody id="rows"></tbody>
@@ -89,9 +89,20 @@ const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ALLOWED = ['pdf', 'docx', 'txt'];
 let pollTimer = null;
+let listRequest = 0;
 const tok = () => $('token').value.trim();
 try { $('token').value = localStorage.getItem('vr-admin-token') || ''; } catch {}
-$('token').onchange = () => { try { localStorage.setItem('vr-admin-token', tok()); } catch {} };
+let listCredential = tok();
+$('token').onchange = () => {
+  const credential = tok();
+  if (credential === listCredential) return;
+  listCredential = credential;
+  try { localStorage.setItem('vr-admin-token', credential); } catch {}
+  $('rows').replaceChildren();
+  $('empty').hidden = true;
+  $('summary').textContent = 'Loading documents…';
+  refresh();
+};
 const hdr = () => (tok() ? { 'X-VR-Token': tok() } : {});
 
 // ---------- upload (one request per file so each gets its own progress bar)
@@ -123,8 +134,7 @@ function uploadFile(file) {
 const handle = (list) => [...list].forEach(uploadFile);
 
 const drop = $('drop');
-drop.onclick = () => $('picker').click();
-drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') $('picker').click(); };
+drop.onclick = (event) => { if (event.target !== $('picker')) $('picker').click(); };
 $('picker').onchange = (e) => { handle(e.target.files); e.target.value = ''; };
 ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
@@ -132,9 +142,19 @@ drop.addEventListener('drop', (e) => handle(e.dataTransfer.files));
 
 // ---------- list + delete
 async function refresh() {
+  const request = ++listRequest;
+  clearTimeout(pollTimer);
   let j;
-  try { j = await (await fetch('/api/files', { cache: 'no-store' })).json(); }
-  catch { $('summary').textContent = 'server not reachable - is START_VR_RAG.bat running?'; return; }
+  try {
+    const response = await fetch('/api/files', {cache: 'no-store', headers: hdr()});
+    if (!response.ok) throw new Error('Could not load documents (HTTP ' + response.status + ').');
+    j = await response.json();
+    if (!Array.isArray(j.files)) throw new Error('The server returned an invalid document list.');
+  } catch (error) {
+    if (request === listRequest) $('summary').textContent = error.message || 'Could not load documents.';
+    return;
+  }
+  if (request !== listRequest) return;
   const files = j.files.slice().reverse();          // newest first
   const ready = files.filter((f) => f.status === 'ready');
   const busy = files.some((f) => f.status === 'processing') || j.state === 'indexing';
@@ -151,7 +171,6 @@ async function refresh() {
       <td style="white-space:nowrap"><button data-edit="${f.uid}" data-tags="${esc((f.tags || []).join(', '))}" data-groups="${esc((f.groups || []).join(', '))}">Tags</button>
         <button data-uid="${f.uid}" data-name="${esc(f.name)}">Delete</button></td>
     </tr>`).join('');
-  clearTimeout(pollTimer);
   if (busy) pollTimer = setTimeout(refresh, 1500);
   else document.querySelectorAll('#queue .msg').forEach((m) => { if (m.textContent.includes('indexing')) { m.textContent = 'ready ✓'; m.style.color = 'var(--ok)'; } });
 }

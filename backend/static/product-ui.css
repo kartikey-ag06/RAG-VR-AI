@@ -22,6 +22,9 @@ body.product-ui {
   .product-ui .vr-links a { padding:6px 8px; }
   .product-ui .vr-launch { margin-inline-start:auto; }
 }
+@media (max-width:420px) {
+  .product-ui .vr-brand small { display:none; }
+}
 .product-ui .vr-nav :is(a,small,.vr-status) { color:#fff; }
 .product-ui .vr-nav .on { background:#ffffff29; }
 .product-nav { display:flex; gap:.65rem 1.15rem; align-items:center; flex-wrap:wrap; padding:.8rem max(1rem, calc((100% - 1160px)/2)); background:#221b59; }
