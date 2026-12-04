@@ -38,6 +38,8 @@ GET,/api/meetings/{mid}/export
 POST,/api/meetings/{mid}/segment
 POST,/api/meetings/{mid}/stop
 GET,/api/my-products
+GET,/api/my-work
+PATCH,/api/my-work/{uid}
 GET,/api/notes
 POST,/api/notes
 DELETE,/api/notes/{nid}
@@ -48,6 +50,7 @@ POST,/api/organizations/{org}/members
 DELETE,/api/organizations/{org}/members/{uid}
 PUT,/api/organizations/{org}/members/{uid}
 GET,/api/organizations/{org}/product-roles
+POST,/api/organizations/{org}/work
 GET,/api/pins
 POST,/api/pins
 GET,/api/pins/page/{uid}/{page}
