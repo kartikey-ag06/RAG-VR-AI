@@ -109,8 +109,8 @@ def test_product_workspace_entry_points_and_assets_are_served():
     assert "/product-library" in client.get("/theme/vr-shell.js").text
 
 
-def test_expert_field_ops_and_library_use_shared_top_navigation():
-    for path in ("/expert", "/procops", "/admin", "/product-library"):
+def test_product_consoles_and_library_use_shared_top_navigation():
+    for path in ("/expert", "/procops", "/admin", "/product-library", "/upload"):
         html = client.get(path).text
         assert 'src="/theme/vr-shell.js"' in html, path
         assert '<body class="product-ui' in html, path

@@ -5,9 +5,9 @@
   const here = location.pathname.replace(/\/$/, '') || '/';
   const PAGES = [
     ['/workspace', '🗂', 'Workspaces'],
-    [productUI ? documentsPath : '/upload', '📄', 'Documents'],
-    ...(productUI ? [['/upload', '↑', 'Upload']] : []),
-    ['/procops', '📈', productUI ? 'Field Ops' : 'ProcOps'],
+    [documentsPath, '📄', 'Documents'],
+    ['/upload', '↑', 'Upload'],
+    ['/procops', '📈', 'Field Ops'],
     ['/expert', '🎧', 'Expert'],
     ['/admin', '⚙', 'Admin'],
   ];
@@ -19,7 +19,7 @@
   const nav = document.createElement('nav');
   nav.className = 'vr-nav';
   nav.setAttribute('aria-label', 'Main navigation');
-  nav.innerHTML = `<a class="vr-brand" href="${productUI ? '/workspace' : '/upload'}">${logo}<span>VR_RAG <small>· AI glasses console</small></span></a>
+  nav.innerHTML = `<a class="vr-brand" href="/workspace">${logo}<span>VR_RAG <small>· AI glasses console</small></span></a>
     <div class="vr-links">${PAGES.map(([u, i, t]) => `<a href="${u}"${here === u ? ' class="on" aria-current="page"' : ''}>${i} ${t}</a>`).join('')}</div>
     <span class="vr-status" title="Server status"><i class="vr-dot"></i><span id="vr-st">connecting…</span></span>
     <a class="btn primary vr-launch" href="/" target="_blank" rel="noopener">🥽 Open glasses</a>`;

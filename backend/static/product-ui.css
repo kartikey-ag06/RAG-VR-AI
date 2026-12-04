@@ -234,3 +234,11 @@ body.product-ui {
   #library-login label { max-width:none; }
   #library-login button { width:100%; }
 }
+
+
+.upload-ui #drop { border-color:var(--line2) !important; }
+.upload-ui #drop.over { background:#e9e6fb !important; border-color:var(--accent) !important; }
+.upload-ui .up .bar { background:#e1e5f0 !important; }
+.upload-ui td .tag { color:var(--accent) !important; background:#eeebfb !important; }
+.upload-ui td .grp { color:var(--warn) !important; background:#fff2d9 !important; }
+.upload-ui .meta input { width:100%; min-width:0; }
