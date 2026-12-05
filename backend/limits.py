@@ -89,6 +89,9 @@ def route_group(method, path):
             return "ai"
     if path.startswith("/api/stt"):
         return "stt"
+    if (method == "POST" and path.startswith("/api/organizations/")
+            and path.endswith(("/members/import/preview", "/members/import/confirm"))):
+        return "upload"
     if path.startswith("/api/files") and method == "POST":
         return "upload"
     if path.startswith("/mcp"):

@@ -177,12 +177,12 @@ Separate product IDs and optional groups with semicolons. Optional ttl_hours def
 Imported members receive document access for selected products. Assign workflow permissions individually.</p>
 <form id="member-import">
 <label>Member CSV <input id="member-import-file" type="file" accept=".csv,text/csv" required></label>
-<button type="submit">Preview CSV</button>
-<button type="button" id="member-import-confirm" disabled>Create members and download credentials</button>
+<div class="row"><button type="submit">Preview CSV</button>
+<button type="button" id="member-import-confirm" disabled>Create members and download credentials</button></div>
 <p id="member-import-status" role="status"></p>
 <div style="overflow-x:auto">
 <table id="member-import-table" hidden>
-  <thead><tr><th>Row</th><th>Name</th><th>Products</th><th>Groups</th><th>Expiry (hours)</th><th>Validation</th></tr></thead>
+  <thead><tr><th scope="col">Member</th><th scope="col">Access</th><th scope="col">Validation</th></tr></thead>
   <tbody></tbody>
 </table>
 </div>
@@ -683,10 +683,19 @@ $('member-import').onsubmit = async event => {
     const table = $('member-import-table');
     const rows = result.rows.map(row => {
       const tr = document.createElement('tr');
-      for (const text of [row.row, row.name, row.products?.join('; '), row.groups?.join('; '),
-        row.ttl_hours, row.errors.join(' · ') || 'Ready']) {
-        tr.insertCell().textContent = text ?? '';
-      }
+      const member = tr.insertCell();
+      const access = tr.insertCell();
+      const addLine = (cell, value) => {
+        const line = document.createElement('div');
+        line.textContent = value;
+        cell.append(line);
+      };
+      addLine(member, 'Row ' + row.row);
+      if (row.name) addLine(member, row.name);
+      if (row.products?.length) addLine(access, 'Products: ' + row.products.join('; '));
+      if (row.groups?.length) addLine(access, 'Groups: ' + row.groups.join('; '));
+      if (row.ttl_hours) addLine(access, 'Expires in ' + row.ttl_hours + ' h');
+      tr.insertCell().textContent = row.errors.join(' · ') || 'Ready';
       return tr;
     });
     table.tBodies[0].replaceChildren(...rows);
@@ -694,7 +703,8 @@ $('member-import').onsubmit = async event => {
     if (result.confirmation) {
       pendingImport = {base, csv, ...result.confirmation};
       confirmImport.disabled = false;
-      importStatus.textContent = result.rows.length + ' members ready. The credential CSV is available once.';
+      importStatus.textContent = result.rows.length + (result.rows.length === 1 ? ' member ready.' : ' members ready.') +
+        ' The credential CSV is available once.';
     } else {
       importStatus.textContent = 'Correct the row errors and preview again. No members were created.';
     }
