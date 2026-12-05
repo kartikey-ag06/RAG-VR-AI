@@ -92,9 +92,34 @@ export const appIsSpeaking = () => Date.now() < ttsUntil;
  *  - nothing is sent while the app itself is talking,
  *  - long monologues (> 7 s) are not checked - "Hey Glasses, ..." is short,
  *  - at most 8 checks a minute; beyond that it rests 30 s (busy room, TV) and says so once. */
+export const MISSED_SPEECH = "Sorry, I didn't catch that - please try again";
+export const understoodSpeech = (text) => Array.from(text.matchAll(/[\p{L}\p{N}]/gu)).length >= 2;
+
+function wakeWindow(onState, onCommand) {
+  let timer = null;
+  return {
+    get armed() { return timer !== null; },
+    cancel() { clearTimeout(timer); timer = null; },
+    arm() {
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        onState('miss', MISSED_SPEECH);
+      }, 8000);
+      onState('wake', 'Listening... say your question');
+    },
+    submit(text) {
+      this.cancel();
+      if (understoodSpeech(text)) onCommand(text);
+      else onState('miss', MISSED_SPEECH);
+    },
+  };
+}
+
 export const whisperStats = { calls: 0, skipped: 0 };
 function whisperListener({ onCommand, onCaption, onState, onHeard }) {
-  let lang = 'en-IN', wantWake = false, wantCaptions = false, armedUntil = 0, paused = false, seg = null;
+  let lang = 'en-IN', wantWake = false, wantCaptions = false, paused = false, seg = null;
+  const wake = wakeWindow(onState, onCommand);
   let recent = [], restUntil = 0, warned = false;
   const heard = (text) => {
     if (onHeard) onHeard(text, 'whisper');
@@ -103,16 +128,16 @@ function whisperListener({ onCommand, onCaption, onState, onHeard }) {
     const w = findWake(text);
     if (w) {
       const rest = w.rest;
-      if (rest.length > 2) { armedUntil = 0; onCommand(rest); }
-      else { armedUntil = Date.now() + 8000; onState('wake', 'Listening... say your question'); }
-    } else if (Date.now() < armedUntil) { armedUntil = 0; onCommand(text); }
+      if (rest) wake.submit(rest);
+      else wake.arm();
+    } else if (wake.armed) wake.submit(text);
   };
   async function start() {
     if (seg || paused || !(wantWake || wantCaptions)) return;
     seg = createSegmenter({
       silenceMs: 650, maxMs: wantCaptions ? 8000 : 6000,
       onSegment: async (wav, seconds) => {
-        const now = Date.now(), armed = now < armedUntil;
+        const now = Date.now(), armed = wake.armed;
         if (appIsSpeaking()) { whisperStats.skipped++; return; }
         if (!wantCaptions && !armed) {                     // wake word only: check sparingly
           if (seconds > 7 || now < restUntil) { whisperStats.skipped++; return; }
@@ -126,18 +151,18 @@ function whisperListener({ onCommand, onCaption, onState, onHeard }) {
         }
         whisperStats.calls++;
         if (wantCaptions) onCaption('…', false);
-        try { const t = cleanTranscript(await transcribe(wav, lang, wantWake ? 'Hey Glasses, ' : '')); if (t) heard(t); }
+        try { const t = cleanTranscript(await transcribe(wav, lang, wantWake ? 'Hey Glasses, ' : '')); if (t) heard(t); else if (wantWake && wake.armed) wake.submit(''); }
         catch (e) { if (/429|rate/i.test(String(e))) onState('error', 'Voice service busy - try again in a moment'); }
       },
     });
     try { await seg.start(); privacy.set('listener', 'mic'); onState('on', wantWake ? 'Say "Hey Glasses" ... (Whisper)' : 'Captions on (Whisper)'); }
     catch { seg = null; wantWake = wantCaptions = false; onState('error', 'Microphone blocked for always-on listening'); }
   }
-  function stop() { if (seg) seg.stop(); seg = null; privacy.set('listener', null); }
+  function stop() { wake.cancel(); if (seg) seg.stop(); seg = null; privacy.set('listener', null); }
   return {
     stop,
     setLang(l) { lang = l; },
-    setWake(on) { wantWake = !!on; if (!wantWake && !wantCaptions) stop(); else start(); },
+    setWake(on) { wantWake = !!on; if (!wantWake) wake.cancel(); if (!wantWake && !wantCaptions) stop(); else start(); },
     setCaptions(on) { wantCaptions = !!on; if (!wantWake && !wantCaptions) stop(); else start(); },
     pause() { paused = true; stop(); },
     resume() { paused = false; start(); },
@@ -147,7 +172,8 @@ function whisperListener({ onCommand, onCaption, onState, onHeard }) {
 }
 
 function nativeListener({ onCommand, onCaption, onState, onHeard, onFatal }) {
-  let rec = null, lang = 'en-IN', wantWake = false, wantCaptions = false, armedUntil = 0, running = false, paused = false;
+  let rec = null, lang = 'en-IN', wantWake = false, wantCaptions = false, running = false, paused = false;
+  const wake = wakeWindow(onState, onCommand);
   let startedAt = 0, quickEnds = 0, heardAny = false;
   // End-of-question detection: Chrome can take many seconds to "finalise" a sentence when there is
   // background noise. If the words stop changing for END_MS after the wake word, we treat the question as done.
@@ -156,10 +182,9 @@ function nativeListener({ onCommand, onCaption, onState, onHeard, onFatal }) {
   const clearPending = () => { clearTimeout(endTimer); endTimer = null; pending = ''; };
   function commit() {
     const q = pending.trim(); clearPending();
-    if (q.length < 3) return;
-    armedUntil = 0;
+    if (!q) return;
     restart(true);                     // drop Chrome's half-finished sentence so it is not sent a second time
-    onCommand(q);
+    wake.submit(q);
   }
   function waitForEnd(text) {
     if (text === pending) return;
@@ -177,7 +202,7 @@ function nativeListener({ onCommand, onCaption, onState, onHeard, onFatal }) {
         let all = '';
         for (let i = e.resultIndex; i < e.results.length; i++) all += e.results[i][0].transcript + ' ';
         const w = findWake(all.trim());
-        if (w && STOP_WORD.test(w.rest)) { clearPending(); armedUntil = 0; restart(true); onCommand('stop'); }
+        if (w && STOP_WORD.test(w.rest)) { clearPending(); wake.cancel(); restart(true); onCommand('stop'); }
         return;
       }
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -186,22 +211,23 @@ function nativeListener({ onCommand, onCaption, onState, onHeard, onFatal }) {
         if (!r.isFinal) { interim += text + ' '; continue; }
         if (onHeard) onHeard(text, 'chrome');
         if (wantCaptions) onCaption(text, true);
-        if (!wantWake || !text) continue;
+        if (!wantWake) continue;
+        if (!text) { if (wake.armed) wake.submit(''); continue; }
         clearPending();                                          // Chrome finished the sentence itself
         const w = findWake(text);
         if (w) {
           const rest = w.rest;
-          if (rest.length > 2) { armedUntil = 0; onCommand(rest); }
-          else { armedUntil = Date.now() + 8000; onState('wake', 'Listening... say your question'); }
-        } else if (Date.now() < armedUntil) { armedUntil = 0; onCommand(text); }
+          if (rest) wake.submit(rest);
+          else wake.arm();
+        } else if (wake.armed) wake.submit(text);
       }
       if (interim && wantCaptions) onCaption(interim.trim(), false);
       // react while you are still talking: "Hey Glasses" shows "Listening..." at once, the question follows in the final text
       if (interim && wantWake) {
         const it = interim.trim(), w = findWake(it);
-        if (w && w.rest.length > 2) waitForEnd(w.rest);                     // "Hey Glasses, what is ..." in one go
-        else if (w) { if (Date.now() > armedUntil) { armedUntil = Date.now() + 8000; onState('wake', 'Listening... say your question'); } }
-        else if (Date.now() < armedUntil) waitForEnd(it);                    // question after a short pause
+        if (w && w.rest) waitForEnd(w.rest);                     // "Hey Glasses, what is ..." in one go
+        else if (w) wake.arm();
+        else if (wake.armed) waitForEnd(it);                    // question after a short pause
       }
     };
     rec.onerror = (e) => {
@@ -220,6 +246,7 @@ function nativeListener({ onCommand, onCaption, onState, onHeard, onFatal }) {
     try { rec.start(); running = true; privacy.set('listener', 'mic'); onState('on', wantWake ? 'Say "Hey Glasses" ...' : 'Captions on'); } catch { running = false; }
   }
   function stop(discard) {
+    wake.cancel();
     clearPending();
     if (rec) { try { rec.onend = null; if (discard) { rec.onresult = null; rec.abort(); } else rec.stop(); } catch { /* ignore */ } }
     running = false; rec = null; privacy.set('listener', null);
@@ -229,7 +256,7 @@ function nativeListener({ onCommand, onCaption, onState, onHeard, onFatal }) {
   return {
     stop,
     setLang(l) { if (l !== lang) { lang = l; if (running) restart(); } },
-    setWake(on) { wantWake = !!on; if (!wantWake && !wantCaptions) stop(); else start(); },
+    setWake(on) { wantWake = !!on; if (!wantWake) wake.cancel(); if (!wantWake && !wantCaptions) stop(); else start(); },
     setCaptions(on) { wantCaptions = !!on; if (!wantWake && !wantCaptions) stop(); else start(); },
     pause() { paused = true; stop(); },          // while push-to-talk records (one mic user at a time)
     resume() { paused = false; start(); },
