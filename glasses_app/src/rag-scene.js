@@ -228,10 +228,13 @@ export function setupRag(world) {
   const $ = (id) => document.getElementById(id);
   const tutorial = $('rag-tutorial');
   const tutorialKey = 'vr-rag-tutorial-seen';
-  for (const id of ['done', 'skip', 'hide']) $('rag-tutorial-' + id).onclick = () => tutorial.close();
-  tutorial.addEventListener('close', () => {
+  $('rag-tutorial-skip').onclick = () => tutorial.close();
+  const completeTutorial = () => {
     try { localStorage.setItem(tutorialKey, '1'); } catch { /* storage unavailable */ }
-  });
+    tutorial.close();
+  };
+  $('rag-tutorial-done').onclick = completeTutorial;
+  $('rag-tutorial-hide').onclick = completeTutorial;
   $('s-tutorial').onclick = () => tutorial.showModal();
   let tutorialSeen = false;
   try { tutorialSeen = localStorage.getItem(tutorialKey) === '1'; } catch { /* storage unavailable */ }

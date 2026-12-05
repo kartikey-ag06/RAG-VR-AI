@@ -32,6 +32,10 @@ def main():
             args.screenshots.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=args.screenshots / "glasses-tutorial.png")
         tutorial.get_by_role("button", name="Skip").click()
+        expect(tutorial).to_be_hidden()
+        page.reload()
+        expect(tutorial).to_be_visible(timeout=45_000)
+        tutorial.get_by_role("button", name="Got it").click()
         page.reload()
         expect(page.locator("#rag-ui")).to_be_visible(timeout=45_000)
         expect(tutorial).to_be_hidden()
@@ -47,7 +51,9 @@ def main():
         page.get_by_role("button", name="Settings").click()
         page.get_by_role("button", name="Show tutorial again").click()
         expect(tutorial).to_be_visible()
+        page.evaluate("localStorage.removeItem('vr-rag-tutorial-seen')")
         tutorial.get_by_role("button", name="Don't show again").click()
+        assert page.evaluate("localStorage.getItem('vr-rag-tutorial-seen')") == "1"
         page.locator("#s-wk").check()
         page.wait_for_function("() => !!window.qaRecognition", timeout=5000)
         page.evaluate("""() => window.qaRecognition.onresult({
