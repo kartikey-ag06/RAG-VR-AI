@@ -52,7 +52,10 @@ class Auth:
             return None
         # A different worker may have removed this identity or changed its memberships.
         current = self.kv.kv_get("user", candidate["id"])
-        return current if current and current.get("token_sha") == h else None
+        if not current or current.get("token_sha") != h:
+            return None
+        expiry = current.get("credential_expires_at")
+        return current if expiry is None or time.time() < expiry else None
 
     def can_see(self, doc_groups, user):
         if not doc_groups or not self.enabled:
@@ -126,16 +129,26 @@ class Auth:
             return True
         return bool(self.user_of(req) or self.is_admin(req))
 
-    def create_user(self, name, groups, role="user", *, tenant_id=None, products=None):
+    def create_user(self, name, groups, role="user", *, tenant_id=None, products=None, ttl_seconds=None):
         token = secrets.token_urlsafe(18)
         uid = secrets.token_hex(6)
         rec = {"id": uid, "name": name[:60], "groups": [str(g).strip()[:40] for g in groups if str(g).strip()][:20],
                "role": "admin" if role == "admin" else "user", "token_sha": _h(token), "created": time.time()}
         if tenant_id:
             rec.update(tenant_id=tenant_id, products=products or {}, role=role)
+        if ttl_seconds is not None:
+            rec["credential_expires_at"] = rec["created"] + ttl_seconds
         self.kv.kv_put("user", uid, rec)
         self._cache = (0, [])
         return rec, token
+
+    def renew_user_credential(self, record, ttl_seconds):
+        token = secrets.token_urlsafe(18)
+        updated = dict(record, token_sha=_h(token), credential_expires_at=time.time() + ttl_seconds)
+        if not self.kv.kv_compare_put("user", record["id"], record, updated):
+            return None
+        self._cache = (0, [])
+        return updated, token
 
     def delete_user(self, uid):
         self.kv.kv_delete("user", uid)

@@ -171,6 +171,23 @@
 <label><input type="checkbox" id="org-manager"> Organization administrator</label></div>
 <div class="row"><button id="org-create">Create member</button><button id="org-update">Update access</button>
 <button id="org-remove">Remove member</button></div>
+<h3>Import members from CSV</h3>
+<p class="muted">Use the organisation ID above. Required columns are name, role, and products. Use member for role.
+Separate product IDs and optional groups with semicolons. Optional ttl_hours defaults to 24 and accepts 1–720.
+Imported members receive document access for selected products. Assign workflow permissions individually.</p>
+<form id="member-import">
+<label>Member CSV <input id="member-import-file" type="file" accept=".csv,text/csv" required></label>
+<button type="submit">Preview CSV</button>
+<button type="button" id="member-import-confirm" disabled>Create members and download credentials</button>
+<p id="member-import-status" role="status"></p>
+<div style="overflow-x:auto">
+<table id="member-import-table" hidden>
+  <thead><tr><th>Row</th><th>Name</th><th>Products</th><th>Groups</th><th>Expiry (hours)</th><th>Validation</th></tr></thead>
+  <tbody></tbody>
+</table>
+</div>
+</form>
+<div class="row"><button type="button" id="org-renew">Renew selected member credential (24 hours)</button></div>
 <h3>Assign work</h3>
 <form id="assign-work"><div class="org-access-grid">
 <label>Task title <input name="title" maxlength="160" required></label>
@@ -629,6 +646,114 @@ function memberBody() {
 }
 $('org-create').onclick = () => orgAction('/members','POST',memberBody());
 $('org-update').onclick = () => orgAction(memberPath(),'PUT',memberBody());
+const importStatus = $('member-import-status');
+const confirmImport = $('member-import-confirm');
+let pendingImport = null;
+function clearImport() {
+  pendingImport = null;
+  confirmImport.disabled = true;
+  $('member-import-table').hidden = true;
+}
+$('org-id').addEventListener('input', clearImport);
+$('member-import-file').addEventListener('change', clearImport);
+$('member-import').onsubmit = async event => {
+  event.preventDefault();
+  clearImport();
+  const base = orgBase();
+  const file = $('member-import-file').files[0];
+  const submit = event.currentTarget.querySelector('[type=submit]');
+  if (!$('org-id').value.trim()) {
+    importStatus.textContent = 'Enter the organisation ID first.';
+    return;
+  }
+  if (!file || file.size > 256 * 1024) {
+    importStatus.textContent = 'Select a CSV file up to 256 KiB.';
+    return;
+  }
+  submit.disabled = true;
+  importStatus.textContent = 'Validating CSV…';
+  try {
+    const csv = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
+    const [ok, result] = await api(base + '/members/import/preview', {method: 'POST', body: JSON.stringify({csv})});
+    if (base !== orgBase() || file !== $('member-import-file').files[0]) return;
+    if (!ok) {
+      importStatus.textContent = result.error || 'Could not validate CSV.';
+      return;
+    }
+    const table = $('member-import-table');
+    const rows = result.rows.map(row => {
+      const tr = document.createElement('tr');
+      for (const text of [row.row, row.name, row.products?.join('; '), row.groups?.join('; '),
+        row.ttl_hours, row.errors.join(' · ') || 'Ready']) {
+        tr.insertCell().textContent = text ?? '';
+      }
+      return tr;
+    });
+    table.tBodies[0].replaceChildren(...rows);
+    table.hidden = false;
+    if (result.confirmation) {
+      pendingImport = {base, csv, ...result.confirmation};
+      confirmImport.disabled = false;
+      importStatus.textContent = result.rows.length + ' members ready. The credential CSV is available once.';
+    } else {
+      importStatus.textContent = 'Correct the row errors and preview again. No members were created.';
+    }
+  } catch {
+    importStatus.textContent = 'Could not read the file as UTF-8 CSV.';
+  } finally {
+    submit.disabled = false;
+  }
+};
+async function downloadMembers(path, body) {
+  try {
+    const response = await fetch(path, {
+      method: 'POST', cache: 'no-store', headers: H(), body: JSON.stringify(body)
+    });
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      importStatus.textContent = failure.error || 'Could not create the credential download.';
+      return;
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'member-credentials.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    importStatus.textContent = 'Download requested. Store the CSV securely and review its status column.';
+  } catch {
+    importStatus.textContent = 'Connection lost. Check the member directory before starting a new import.';
+  }
+}
+confirmImport.onclick = async () => {
+  const receipt = pendingImport;
+  if (!receipt || receipt.base !== orgBase()) {
+    clearImport();
+    importStatus.textContent = 'Preview the CSV for the current organisation.';
+    return;
+  }
+  clearImport();
+  const submit = $('member-import').querySelector('[type=submit]');
+  submit.disabled = true;
+  try {
+    await downloadMembers(receipt.base + '/members/import/confirm', {csv: receipt.csv, batch: receipt.batch});
+  } finally {
+    submit.disabled = false;
+  }
+};
+$('org-renew').onclick = async () => {
+  if (!$('org-id').value.trim() || !$('org-member').value.trim()) {
+    importStatus.textContent = 'Enter the organisation ID and member ID first.';
+    return;
+  }
+  if (!confirm('Renew this credential and revoke the old credential immediately?')) return;
+  $('org-renew').disabled = true;
+  try {
+    await downloadMembers(orgBase() + memberPath() + '/renew-credential', {});
+  } finally {
+    $('org-renew').disabled = false;
+  }
+};
 $('org-remove').onclick = () => confirm('Remove this member and revoke their access?') && orgAction(memberPath(),'DELETE');
 $('org-share').onclick = () => orgAction('/documents/' + encodeURIComponent($('org-doc').value.trim()) + '/sharing','PUT',
   {owner: $('org-owner').value.trim(), shared: items('org-shared')});
