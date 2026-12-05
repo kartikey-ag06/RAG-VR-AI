@@ -3,6 +3,7 @@
 //   Fallback: Chrome's built-in Web Speech API (used when the server has no Groq key)
 // Controls: click the mic button (click again to stop), or HOLD the V key while speaking.
 import { transcribe } from './rag.js';
+import { MISSED_SPEECH, understoodSpeech } from './speech.js';
 
 const MAX_SECONDS = 15;
 const END_SILENCE_MS = 1300;   // tap-to-ask: stop by itself after this much quiet once you have spoken
@@ -32,7 +33,7 @@ export function setupVoice({ button, onState, onText, useServer, label, getLang,
     } catch (e) {
       reset(); onState('error', 'Microphone blocked: allow mic access for localhost in Chrome (lock icon in the address bar)'); return;
     }
-    if (!active) { stream.getTracks().forEach((t) => t.stop()); onState('error', 'Too short - hold V (or keep recording) while you speak'); return; } // released before mic opened
+    if (!active) { stream.getTracks().forEach((t) => t.stop()); onState('miss', MISSED_SPEECH); return; } // released before mic opened
     const mime = pickMime();
     rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     chunks = [];
@@ -78,12 +79,12 @@ export function setupVoice({ button, onState, onText, useServer, label, getLang,
     const blob = new Blob(chunks, { type: (rec && rec.mimeType) || 'audio/webm' });
     const secs = (Date.now() - startedAt) / 1000;
     reset();
-    if (silentOnly) { onState('error', "Didn't hear anything - tap the mic and speak"); return; }   // no API call for silence
-    if (secs < 0.6 || blob.size < 800) { onState('error', 'Too short - hold V (or keep recording) while you speak'); return; }
+    if (silentOnly) { onState('miss', MISSED_SPEECH); return; }   // no API call for silence
+    if (secs < 0.6 || blob.size < 800) { onState('miss', MISSED_SPEECH); return; }
     onState('transcribing', 'Transcribing with Groq Whisper...');
     try {
-      const text = await transcribe(blob, getLang ? getLang().iso : '');
-      if (!text) { onState('error', 'Could not hear any words - try again closer to the mic'); return; }
+      const text = (await transcribe(blob, getLang ? getLang().iso : '') || '').trim();
+      if (!understoodSpeech(text)) { onState('miss', MISSED_SPEECH); return; }
       onState('done', ''); onText(text);
     } catch (e) {
       onState('error', 'Voice error: ' + e.message);
@@ -99,8 +100,16 @@ export function setupVoice({ button, onState, onText, useServer, label, getLang,
       for (const r of e.results) (r.isFinal ? (finalText = r[0].transcript) : (interim += r[0].transcript));
       onState('listening', 'Listening: ' + (finalText || interim));
     };
-    speech.onerror = (e) => { onState('error', 'Voice error: ' + e.error); };
-    speech.onend = () => { reset(); if (finalText.trim()) { onState('done', ''); onText(finalText.trim()); } };
+    let failed = false;
+    speech.onerror = (e) => {
+      if (e.error !== 'no-speech') { failed = true; onState('error', 'Voice error: ' + e.error); }
+    };
+    speech.onend = () => {
+      reset();
+      if (failed) return;
+      if (!understoodSpeech(finalText)) { onState('miss', MISSED_SPEECH); return; }
+      onState('done', ''); onText(finalText.trim());
+    };
     speech.start();
     onState('listening', 'Listening (Chrome speech)...');
     timer = setTimeout(stop, MAX_SECONDS * 1000);
