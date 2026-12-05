@@ -119,6 +119,7 @@ export function setupRag(world) {
       <div class="rg-hd"><b>VR_RAG</b><span>Meta VR Glasses · voice assistant</span><button id="rag-min" title="Hide / show">–</button></div>
       <div id="rag-body">
         <div class="rg-tabs"><button data-tab="ask" class="sel">🎤 Ask</button><button data-tab="tools">🛠 Tools</button><button data-tab="set">⚙ Settings</button></div>
+        <div class="rg-note" id="rag-offline" role="status" hidden></div>
         <div class="rg-pane sel" data-pane="ask">
           <button id="rag-mic" title="Tap to talk (tap again to stop), or hold V">🎤 Tap to ask</button>
           <button id="rag-stop" title="Stop the answer (Esc, or say &quot;Hey Glasses, stop&quot;)">■ Stop answer</button>
@@ -141,6 +142,12 @@ export function setupRag(world) {
           <div id="rag-ans"></div><div id="rag-src"></div>
         </div>
         <div class="rg-pane" data-pane="tools">
+          <div class="rg-row">
+            <button id="t-expert" style="grid-column:span 3">🧑‍🔧 Call remote expert</button>
+            <button id="t-pin">📌 Pin</button>
+            <button id="t-exp" title="Inspection report / incident log / work order">📄 Report</button>
+          </div>
+          <details><summary>More tools</summary>
           <div class="rg-h">Assistant</div>
           <div class="rg-row">
             <button id="t-cap" title="Live captions of what people say">💬 Captions</button>
@@ -159,9 +166,7 @@ export function setupRag(world) {
             <button id="t-wf" title="Step-by-step procedure for the last question">🧭 Guide me</button><button id="t-next" title="Next step (N)">⏭ Next step</button>
             <button id="t-diag" title="Show the diagram / table of this page">📐 Diagram</button>
             <button id="t-pinp" title="Pin the page in 3D space">📌 Pin page</button><button id="t-pina" title="Pin the answer in 3D space">📌 Pin answer</button>
-            <button id="t-exp" title="Inspection report / incident log / work order">📄 Report</button>
           </div>
-          <div class="rg-row"><button id="t-expert" style="grid-column:span 3">🧑‍🔧 Call remote expert</button></div>
           <div class="rg-h">Talk, meet, move</div>
           <div class="rg-row">
             <button id="t-tp" title="Your script on the lens - follows your voice">🎤 Teleprompter</button>
@@ -171,6 +176,7 @@ export function setupRag(world) {
             <button id="t-calx" title="Show your Google / Outlook calendar on the glasses">📅 Link calendar</button>
             <button id="t-mtl" title="Meeting notes, scripts and more on the Workspace page">🗂 Workspace</button>
           </div>
+          </details>
         </div>
         <div class="rg-pane" data-pane="set">
           <div class="rg-set">
@@ -190,6 +196,7 @@ export function setupRag(world) {
           </div>
           <div class="rg-note" id="s-note">Settings are saved in this browser.</div>
           <div class="rg-note" id="s-heard">Turn on the wake word, then say “Hey Glasses, what is the penalty?”</div>
+          <button id="s-tutorial" type="button">Show tutorial again</button>
           <button id="s-test" style="width:100%;margin-top:8px;padding:8px">🎙 Test wake word (8 s)</button>
         </div>
         <div class="rg-ft"><span id="rag-status">Loading...</span><a href="/upload" target="_blank">＋ Upload</a><a href="/workspace" target="_blank">Workspace</a>
@@ -197,6 +204,19 @@ export function setupRag(world) {
           <span>V talk · X scan · N/B step · Tab source · [ ] page</span></div>
       </div>
     </div>
+    <dialog id="rag-tutorial" class="rg-mc" aria-labelledby="rag-tutorial-title">
+      <h2 id="rag-tutorial-title">Ask with your glasses</h2>
+      <ol>
+        <li>Allow microphone access when the browser asks.</li>
+        <li>Tap “Tap to ask” or enable the wake word in Settings and say “Hey Glasses”.</li>
+        <li>Read the answer and open its source page when a document matches.</li>
+      </ol>
+      <div class="rg-mrow" style="flex-wrap:wrap">
+        <button id="rag-tutorial-done" type="button" class="go">Got it</button>
+        <button id="rag-tutorial-skip" type="button">Skip</button>
+        <button id="rag-tutorial-hide" type="button">Don't show again</button>
+      </div>
+    </dialog>
     <div id="rag-drawer">
       <h3>☰ Apps <button id="rag-apps-x" style="width:26px;height:26px;padding:0">✕</button></h3>
       <div class="rg-apps" id="rag-applist"></div>
@@ -206,6 +226,26 @@ export function setupRag(world) {
     </div>`;
   document.body.appendChild(ui);
   const $ = (id) => document.getElementById(id);
+  const tutorial = $('rag-tutorial');
+  const tutorialKey = 'vr-rag-tutorial-seen';
+  for (const id of ['done', 'skip', 'hide']) $('rag-tutorial-' + id).onclick = () => tutorial.close();
+  tutorial.addEventListener('close', () => {
+    try { localStorage.setItem(tutorialKey, '1'); } catch { /* storage unavailable */ }
+  });
+  $('s-tutorial').onclick = () => tutorial.showModal();
+  let tutorialSeen = false;
+  try { tutorialSeen = localStorage.getItem(tutorialKey) === '1'; } catch { /* storage unavailable */ }
+  if (!tutorialSeen) tutorial.showModal();
+  function updateOfflineBanner() {
+    const notice = $('rag-offline');
+    const limited = !navigator.onLine || state.llm?.provider === 'none' || state.answerOffline || state.backendUnavailable;
+    notice.hidden = !limited;
+    notice.textContent = limited
+      ? 'Limited connectivity or AI. Text search can use documents already loaded. Open QSR and supported Cold-Chain capture screens can queue work for sync. AI answers, cloud speech and vision, and sending queued work require their services to be online.'
+      : '';
+  }
+  window.addEventListener('online', updateOfflineBanner);
+  window.addEventListener('offline', updateOfflineBanner);
   $('rag-min').onclick = () => $('rag-ui').classList.toggle('min');
   ui.querySelectorAll('.rg-tabs button').forEach((b) => { b.onclick = () => {
     ui.querySelectorAll('.rg-tabs button').forEach((x) => x.classList.toggle('sel', x === b));
@@ -377,6 +417,7 @@ export function setupRag(world) {
   }
 
   function syncDom() {
+    updateOfflineBanner();
     $('rag-status').textContent = state.status;
     const label = { pdf: '📄 From your documents', general: '🌐 General AI answer (not from the documents)', offline: '⚙ Offline (best matching sentences)',
       assistant: '🤖 Assistant', look: '👁 Look-to-ask' }[state.mode] || '';
@@ -435,6 +476,11 @@ export function setupRag(world) {
     onState: (k, m) => {
       if (k === 'wake') hud.toast('👂 ' + m, 'info', 3000);
       if (k === 'error') hud.toast(m, 'bad', 7000);
+      if (k === 'miss') {
+        $('rag-voice').textContent = m;
+        hud.toast(m, 'warn', 5000);
+        speak(m, 'en-US');
+      }
       if (k === 'info') hud.toast('👂 ' + m, 'warn', 6000);
       if (k === 'on' || k === 'info') setTimeout(() => { refreshChips(); showEngine(); }, 300);
     },
@@ -578,6 +624,7 @@ export function setupRag(world) {
       found = srv ? srv.hits : state.index.search(searchQ, 8);
     }
     if (srv && S.machine && srv.machineMatched === false) hud.toast(`No documents tagged ${S.machine} - searched all documents`, 'warn', 5000);
+    state.backendUnavailable = !srv && !!state.llm?.backend;
     state.searchMode = srv ? srv.mode + (srv.engine === 'pgvector' ? ' (pgvector)' : '') : 'keyword (browser)';
     state.conf = srv ? srv.conf : null;
     state.answer = state.llm.provider === 'none' ? 'Searching the documents...' : `Asking ${state.llm.provider}...`;
@@ -588,6 +635,7 @@ export function setupRag(world) {
   }
 
   function finishAnswer(q, res, found, srv, t0, tag = '', st = null) {
+    state.answerOffline = res.mode === 'offline' && !res.stopped;
     state.answer = res.text; state.mode = res.mode;
     state.hits = res.cited.map((i) => found[i]);
     state.lowConf = !!(srv && srv.lowConfidence && res.mode === 'pdf');
@@ -803,6 +851,7 @@ export function setupRag(world) {
   on('t-diag', () => act('diagram'));
   on('t-pinp', () => (state.doc >= 0 ? pinPage() : hud.toast('No page shown', 'warn')).catch((e) => hud.toast(e.message, 'bad')));
   on('t-pina', () => (state.answer ? pinAnswer() : hud.toast('No answer yet', 'warn')).catch((e) => hud.toast(e.message, 'bad')));
+  on('t-pin', () => act('pin'));
   on('t-exp', () => act('export'));
   on('t-expert', () => act(expert.active ? 'hangup' : 'expert'));
   on('t-tp', () => act('teleprompter'));
@@ -990,6 +1039,7 @@ export function setupRag(world) {
         'Answers from your documents show the page; anything else gets a general AI answer.\n\nTry saying:\n' + EXAMPLES.map((s) => '• ' + s).join('\n') +
         '\n\n🔍 Scan = what is in the red ring · 🛠 Tools = captions, Live AI, camera, procedures, reports, expert';
     } catch (e) {
+      state.answerOffline = true;
       state.status = 'ERROR: ' + e.message; state.answer = state.status;
     }
     syncDom(); drawPdf(null, 'Document page appears here');
@@ -1003,7 +1053,8 @@ export function setupRag(world) {
       onState: (kind, msg) => {
         $('rag-voice').textContent = msg;
         if (kind === 'listening' || kind === 'transcribing') { state.query = '[mic] ' + msg; drawAnswer(); }
-        if (kind === 'error') { state.query = ''; drawAnswer(); }
+        if (kind === 'error' || kind === 'miss') { state.query = ''; drawAnswer(); }
+        if (kind === 'miss') { hud.toast(msg, 'warn', 5000); speak(msg, 'en-US'); }
         if (kind === 'done' && !msg) $('rag-voice').textContent = '';
       },
       onText: (text) => { $('rag-voice').textContent = 'Heard: "' + text + '"'; ask(text); },
