@@ -47,8 +47,11 @@ GET,/api/organizations/{org}/documents
 PUT,/api/organizations/{org}/documents/{uid}/sharing
 GET,/api/organizations/{org}/members
 POST,/api/organizations/{org}/members
+POST,/api/organizations/{org}/members/import/confirm
+POST,/api/organizations/{org}/members/import/preview
 DELETE,/api/organizations/{org}/members/{uid}
 PUT,/api/organizations/{org}/members/{uid}
+POST,/api/organizations/{org}/members/{uid}/renew-credential
 GET,/api/organizations/{org}/product-roles
 POST,/api/organizations/{org}/work
 GET,/api/pins
