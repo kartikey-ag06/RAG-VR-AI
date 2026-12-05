@@ -1,0 +1,43 @@
+name: Pull request CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Test backend and build WebXR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          if [ -f backend/requirements-dev.txt ]; then
+            python -m pip install -r backend/requirements-dev.txt
+          else
+            python -m pip install 'pytest>=8,<9'
+          fi
+      # Match deploy.yaml. Golden scores require a clean index in a new process.
+      - name: Backend tests
+        run: >-
+          python -m pytest -q tests -p no:cacheprovider
+          --deselect tests/test_characterization.py::test_search_results_golden
+          --deselect tests/test_search_hybrid.py::test_hybrid_results_golden
+      - name: Golden search tests
+        run: python -m pytest -q tests/test_characterization.py::test_search_results_golden tests/test_search_hybrid.py -p no:cacheprovider
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: glasses_app/package-lock.json
+      - name: Build WebXR
+        working-directory: glasses_app
+        run: npm ci && npm run build
